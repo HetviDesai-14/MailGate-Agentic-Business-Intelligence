@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mailgate"
+version = "0.1.0"
+description = "Self-hosted agentic pipeline: email reports -> validated SQL Server data -> auto-generated Power BI projects"
+requires-python = ">=3.12"
+readme = "README.md"
+license = { text = "MIT" }
+dependencies = [
+    "jsonschema>=4.23",
+    "referencing>=0.35",
+    "pyodbc>=5.1",
+    "faker>=30.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.3"]
+
+[tool.setuptools.packages.find]
+include = ["mailgate*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

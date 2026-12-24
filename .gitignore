@@ -1,0 +1,61 @@
+# --- Python ---------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# --- Secrets and credentials ------------------------------------------------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+credentials*.json
+token*.json
+client_secret*.json
+secrets/
+
+# --- Downloaded installers and tools ---------------------------------------
+TOOL-DOWNLOAD/
+*.exe
+*.msi
+*.iso
+
+# --- Databases and backups ------------------------------------------------
+*.bak
+*.mdf
+*.ldf
+*.ndf
+*.trn
+*.db
+*.sqlite
+*.sqlite3
+
+# --- Generated output -------------------------------------------------------
+output/
+data/
+
+# --- Power BI Desktop local and cache files ---------------------------------
+**/.pbi/localSettings.json
+**/.pbi/cache.abf
+*.abf
+*.pbix
+*.pbit
+
+# --- Editor, OS and tool runtime folders -------------------------------------
+.vscode/
+.idea/
+.github/modernize/
+Thumbs.db
+Desktop.ini
+.DS_Store
