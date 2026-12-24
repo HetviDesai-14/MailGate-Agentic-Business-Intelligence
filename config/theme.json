@@ -1,0 +1,10 @@
+{
+  "name": "MailGate",
+  "dataColors": ["#1F4E79", "#2E86C1", "#48C9B0", "#F5B041", "#E74C3C", "#8E44AD", "#7F8C8D", "#27AE60"],
+  "background": "#FFFFFF",
+  "foreground": "#1B2631",
+  "tableAccent": "#2E86C1",
+  "good": "#27AE60",
+  "neutral": "#F5B041",
+  "bad": "#E74C3C"
+}
