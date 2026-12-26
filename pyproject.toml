@@ -14,9 +14,18 @@ dependencies = [
     "referencing>=0.35",
     "pyodbc>=5.1",
     "faker>=30.0",
+    "pydantic>=2.8",
+    "pydantic-settings>=2.4",
+    "sqlalchemy>=2.0.30",
+    "alembic>=1.13",
+    "openpyxl>=3.1",
+    "pdfplumber>=0.11",
+    "reportlab>=4.2",
+    "defusedxml>=0.7",
 ]
 
 [project.optional-dependencies]
+gmail = ["google-api-python-client>=2.140", "google-auth-oauthlib>=1.2"]
 dev = ["pytest>=8.3"]
 
 [tool.setuptools.packages.find]
@@ -25,3 +34,4 @@ include = ["mailgate*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = ["sqlserver: needs a migrated and seeded SQL Server (skipped automatically when unavailable)"]
