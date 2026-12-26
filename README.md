@@ -4,9 +4,10 @@
 
 MailGate shows how agentic AI, deterministic data engineering and business intelligence can work together to reduce manual, email-based reporting effort. It runs on your own machine: orchestration in Python and LangGraph, reasoning by a local LLM through Ollama, and no mandatory paid AI API.
 
-> **Status: early development (day 1 of a planned 20-day MVP).**
+> **Status: early development. Planned days 1–7 of a 20-day MVP are complete.**
 > The Power BI generation proof of concept works and has been verified in Power BI Desktop.
-> The email ingestion pipeline, the agent and the review UI are **planned and not implemented yet**.
+> The ingestion foundations are implemented and tested: mailbox, idempotency, extraction, injection guard, schema reflection and staging.
+> The validation engine, the LangGraph agent, the LLM nodes, the review UI and the loader are **planned and not implemented yet**.
 > See [What works today](#what-works-today) and the [Roadmap](#roadmap).
 
 ---
@@ -45,10 +46,10 @@ flowchart LR
   DIA --> ST[Streamlit fallback]
 
   classDef done fill:#d4edda,stroke:#28a745,color:#000;
-  class PBIP,OUT,DB done;
+  class MB,IDEM,EX,GUARD,STG,PBIP,OUT,DB done;
 ```
 
-<sub>Green: implemented today (the generator writes complete Power BI projects against the SQL Server schema). Everything else is planned.</sub>
+<sub>Green: implemented today. Everything else is planned.</sub>
 
 ### Design principles
 
@@ -89,13 +90,41 @@ The full checklist, the confirmed format assumptions and the follow-ups are in [
 
 - `sql/001_automotive_schema.sql`: Region, Dealership, Customer, Vehicle, Sale and RegionalTarget, with primary, foreign, unique and check constraints, plus lineage columns.
 - `scripts/seed_automotive.py`: fixed-seed generator (Faker) that creates the database and loads 5 regions, 25 dealerships, 2,000 customers, 400 vehicles, 12,000 sales (2023–2025) and 180 monthly regional targets. All names and models are fictional.
+- **Synthetic mailbox** (`mailgate/synthetic/`): 150 deterministic `.eml` messages containing new automotive data as xlsx, csv, json, xml, pdf and email-body tables.
+  - planted noise: renamed headers, mixed date formats, extra sheets and so on
+  - 103 planted validation errors
+  - 10 prompt-injection attempts
+  - irrelevant mails and forwarded duplicates
+  - ground truth for every message in `labels.json`, used by the tests and later by the benchmarks
+
+### ✅ Ingestion foundations
+
+- **Control schema** (Alembic, `migrations/`): message and attachment ledgers with SHA-256 unique keys, review batches and versions (the database refuses an approved batch without an approver, version and content hash), mappings, load ledger, lineage, audit log and metrics.
+- **Mailbox adapters** (`mailgate/ingest/`): a local `.eml` folder and Gmail (label-based; the Gmail adapter is written but not yet run against a real account). Ingestion is idempotent: each message and attachment is recorded once, and forwarded copies are flagged as duplicates.
+- **Extraction** (`mailgate/extract/`): CSV, XLSX (title-row detection, every sheet), JSON, XML (`defusedxml`), PDF tables across pages, and pipe, TSV and HTML tables in the body. Broken files are skipped and recorded, never fatal.
+- **Preprocessing** (`mailgate/preprocess/`): strict date, number and integer parsers that report *ambiguous* or *invalid* instead of guessing, and normalisation that records every transform and keeps source row numbers.
+- **Prompt-injection guard** (`mailgate/guard.py`): Unicode sanitisation, hidden-HTML separation, and pattern detection over the body, hidden HTML and every table cell. Any finding forces human review.
+- **Schema reflection and staging** (`mailgate/schema/`, `mailgate/staging/`):
+  - reads the target tables' types, keys, foreign keys, unique indexes and check constraints from SQL Server and derives the foreign-key load order
+  - creates `stg.<Table>_stg` staging tables from that reflection
+  - writes, reads and replaces batches
+  - computes the content hash used for versioned approval
+
+On the synthetic mailbox, extraction produced exactly the labelled table for 121 of 121 structured data messages. The guard flagged all 11 affected messages with no false positives, but its patterns were tuned on that same data, so this is not a real-world accuracy figure.
 
 ### ✅ Tests
 
-10 automated tests (`tests/powerbi/`). They cover:
-- generated projects pass verification
-- output is deterministic
-- deliberate-breakage cases (unknown fields, schema violations, bad DAX references, broken relationships, space indentation) are each caught by the verifier
+77 automated tests:
+- Power BI generation, verification and deliberate-breakage cases
+- mailbox determinism and label consistency
+- idempotent ingestion
+- extraction against the labels
+- strict parsers
+- injection guard
+- constraint parsing and load order
+- live reflection and staging round-trips
+
+The 4 SQL Server tests skip automatically when no server is reachable, and they clean up after themselves.
 
 ## Quick start
 
@@ -110,10 +139,17 @@ python -m venv .venv
 # 1. Create and seed the database (Windows authentication)
 .\.venv\Scripts\python.exe scripts\seed_automotive.py --server "localhost\SQLEXPRESS"
 
-# 2. Generate and verify the Power BI projects
+# 2. Create the control (mg) and staging (stg) schemas
+copy .env.example .env          # adjust MAILGATE_SQL_SERVER if needed
+.\.venv\Scripts\alembic.exe upgrade head
+
+# 3. Generate the synthetic mailbox (150 .eml files + labels.json)
+.\.venv\Scripts\python.exe -m mailgate.synthetic.emails --out data\mailbox
+
+# 4. Generate and verify the Power BI projects
 .\.venv\Scripts\python.exe -m poc.generate_poc --step all --check-determinism --server "localhost\SQLEXPRESS"
 
-# 3. Run the tests
+# 5. Run the tests
 .\.venv\Scripts\python.exe -m pytest
 ```
 
@@ -124,12 +160,23 @@ Re-download the vendored schemas (optional): `python scripts/fetch_pbir_schemas.
 ## Repository layout
 
 ```
-mailgate/powerbi/      Power BI project generator and verifier (implemented)
-  model.py             Format-independent model/report description
-  tmdl_writer.py       Semantic model -> TMDL
-  pbir_writer.py       Report -> PBIR JSON
-  project.py           Assembles the .pbip folder
-  verify.py            Offline schema, reference and DAX checks
+mailgate/
+  settings.py          Configuration (MAILGATE_* env vars / .env)
+  db/                  SQLAlchemy engine for SQL Server
+  ingest/              .eml parsing, local and Gmail mailboxes, raw store, idempotent ledger
+  extract/             CSV, XLSX, JSON, XML, PDF and email-body table extraction
+  preprocess/          Strict parsers and table normalisation
+  guard.py             Prompt-injection guard
+  schema/              SQL Server schema reflection and FK load order
+  staging/             Column mappings, staging tables, content hashing
+  synthetic/           Reference data and synthetic mailbox generator (+ ground truth)
+  powerbi/             Power BI project generator and verifier
+    model.py           Format-independent model/report description
+    tmdl_writer.py     Semantic model -> TMDL
+    pbir_writer.py     Report -> PBIR JSON
+    project.py         Assembles the .pbip folder
+    verify.py          Offline schema, reference and DAX checks
+migrations/            Alembic migrations for the mg (control) and stg (staging) schemas
 poc/                   Proof-of-concept specs (Step A and B) and CLI
 sql/                   Target SQL Server schema
 scripts/               Database seeding, schema vendoring
@@ -141,14 +188,15 @@ docs/                  PoC findings, progress log
 
 ## Roadmap
 
-Planned 20-day MVP. Day 1 is complete; [docs/progress.md](docs/progress.md) tracks actual progress by date.
+Planned 20-day MVP. Planned days 1–7 are complete; [docs/progress.md](docs/progress.md) tracks actual progress by date.
 
 | Days | Milestone | Status |
 |---|---|---|
-| 1–3 | Power BI generation PoC (TMDL + DAX + PBIR), verified in Desktop | ✅ Done (day 1) |
-| 4 | Control and staging schemas (Alembic); synthetic email scenarios (~150 `.eml` files with planted noise and injection attempts) + ground-truth labels | ⏳ |
-| 5–6 | Mailbox adapters (local + Gmail), attachment hashing and idempotency, extraction, preprocessing, injection guard | ⏳ |
-| 7–8 | Schema reflection, staging, validation engine | ⏳ |
+| 1–3 | Power BI generation PoC (TMDL + DAX + PBIR), verified in Desktop | ✅ Done |
+| 4 | Control and staging schemas (Alembic); synthetic email scenarios (150 `.eml` files with planted noise and injection attempts) + ground-truth labels | ✅ Done |
+| 5–6 | Mailbox adapters (local + Gmail), attachment hashing and idempotency, extraction, preprocessing, injection guard | ✅ Done (Gmail adapter not yet run against a real account) |
+| 7 | Schema reflection, staging tables | ✅ Done |
+| 8 | Validation engine | ⏳ Next |
 | 9 | LangGraph ingestion graph: checkpointing, human-approval `interrupt`, bounded retries, audit log, tool permissions | ⏳ |
 | 10–11 | Local LLM nodes on Ollama: classification, column mapping, unstructured extraction, constrained fixes | ⏳ |
 | 12–13 | Review dashboard with versioned approvals; transactional loader with lineage. **Ingestion MVP** | ⏳ |
@@ -163,9 +211,9 @@ No benchmark results exist yet. They will be published in `docs/evaluation_repor
 
 ## Tech stack
 
-**Implemented:** Python · SQL Server 2022 · pyodbc · Faker · jsonschema / referencing · pytest · Power BI Desktop (PBIP, TMDL, PBIR, DAX)
+**Implemented:** Python · SQL Server 2022 · SQLAlchemy / Alembic · pyodbc · pydantic-settings · openpyxl · pdfplumber · defusedxml · Faker · reportlab (synthetic PDFs) · jsonschema / referencing · pytest · Power BI Desktop (PBIP, TMDL, PBIR, DAX) · Gmail API client (optional extra, not yet run live)
 
-**Planned:** LangGraph · Ollama (local LLM) · LangChain model interface · SQLAlchemy / Alembic · pandas / openpyxl / pdfplumber · FastAPI + HTMX · Streamlit + Plotly · Gmail API
+**Planned:** LangGraph · Ollama (local LLM) · LangChain model interface · FastAPI + HTMX · Streamlit + Plotly
 
 ## License
 
