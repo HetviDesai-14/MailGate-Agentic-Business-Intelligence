@@ -20,9 +20,12 @@ htmlcov/
 *.pem
 *.key
 *.pfx
-credentials*.json
-token*.json
-client_secret*.json
+*credentials*.json
+*token*.json
+*client_secret*.json
+service-account*.json
+*.p12
+id_rsa*
 secrets/
 
 # --- Downloaded installers and tools ---------------------------------------
@@ -40,6 +43,8 @@ TOOL-DOWNLOAD/
 *.db
 *.sqlite
 *.sqlite3
+*.sqlite-wal
+*.sqlite-shm
 
 # --- Generated output -------------------------------------------------------
 output/
