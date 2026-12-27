@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import os
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Protocol
@@ -15,6 +16,10 @@ class Mailbox(Protocol):
     name: str
 
     def fetch(self) -> Iterator[MailItem]: ...
+
+    def fetch_raw(self) -> Iterator[tuple[str, bytes]]:
+        """(external id, raw RFC 5322 bytes), so the agent can store the exact original."""
+        ...
 
     def mark_processed(self, item: MailItem) -> None: ...
 
@@ -31,11 +36,18 @@ class LocalMailbox:
     def __init__(self, folder: Path) -> None:
         self.folder = Path(folder)
 
-    def fetch(self) -> Iterator[MailItem]:
+    def fetch_raw(self) -> Iterator[tuple[str, bytes]]:
         for path in sorted(self.folder.glob("*.eml")):
-            yield parse_eml(path.read_bytes(), mailbox=self.name, external_id=path.name)
+            yield path.name, path.read_bytes()
+
+    def fetch(self) -> Iterator[MailItem]:
+        for name, raw in self.fetch_raw():
+            yield parse_eml(raw, mailbox=self.name, external_id=name)
 
     def mark_processed(self, item: MailItem) -> None:  # noqa: ARG002 - state is in the ledger
+        return None
+
+    def mark_processed_id(self, external_id: str) -> None:
         return None
 
 
@@ -78,6 +90,10 @@ class GmailMailbox:
                     creds = flow.run_local_server(port=0)
                 s.gmail_token_file.parent.mkdir(parents=True, exist_ok=True)
                 s.gmail_token_file.write_text(creds.to_json(), encoding="utf-8")
+                try:
+                    os.chmod(s.gmail_token_file, 0o600)  # owner-only where the OS supports it
+                except OSError:
+                    pass
             self._service = build("gmail", "v1", credentials=creds, cache_discovery=False)
         return self._service
 
@@ -92,7 +108,7 @@ class GmailMailbox:
             self._label_ids[name] = lbl["id"]
         return self._label_ids[name]
 
-    def fetch(self) -> Iterator[MailItem]:
+    def fetch_raw(self) -> Iterator[tuple[str, bytes]]:
         svc = self._svc()
         label = self._label_id(self.settings.gmail_label)
         page_token = None
@@ -101,18 +117,23 @@ class GmailMailbox:
                                                maxResults=100).execute()
             for ref in resp.get("messages", []):
                 full = svc.users().messages().get(userId="me", id=ref["id"], format="raw").execute()
-                raw = base64.urlsafe_b64decode(full["raw"].encode("ascii"))
-                yield parse_eml(raw, mailbox=self.name, external_id=ref["id"])
+                yield ref["id"], base64.urlsafe_b64decode(full["raw"].encode("ascii"))
             page_token = resp.get("nextPageToken")
             if not page_token:
                 break
 
-    def mark_processed(self, item: MailItem) -> None:
-        if not item.external_id:
-            return
+    def fetch(self) -> Iterator[MailItem]:
+        for ext_id, raw in self.fetch_raw():
+            yield parse_eml(raw, mailbox=self.name, external_id=ext_id)
+
+    def mark_processed_id(self, external_id: str) -> None:
         body = {"addLabelIds": [self._label_id(self.settings.gmail_processed_label, create=True)],
                 "removeLabelIds": [self._label_id(self.settings.gmail_label)]}
-        self._svc().users().messages().modify(userId="me", id=item.external_id, body=body).execute()
+        self._svc().users().messages().modify(userId="me", id=external_id, body=body).execute()
+
+    def mark_processed(self, item: MailItem) -> None:
+        if item.external_id:
+            self.mark_processed_id(item.external_id)
 
 
 def get_mailbox(settings: Settings | None = None) -> Mailbox:

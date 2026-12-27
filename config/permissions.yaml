@@ -1,0 +1,29 @@
+# Which graph node may call which tool. Anything not listed here is denied.
+#
+# effect: what the tool can change
+#   read            nothing
+#   control_write   MailGate's own mg.* tables
+#   staging_write   stg.* staging tables
+#   mailbox_write   mailbox labels (never deletes or sends)
+#   target_write    the real dbo.* tables
+#
+# requires_human: the call must come from a human decision (actor is not "agent")
+# requires_approval: the batch must be APPROVED, with a matching content hash
+#
+# LLM roles are not tools and get no tools: they only return structured answers.
+
+tools:
+  ingest_message:     {nodes: [ingest], effect: control_write}
+  extract_tables:     {nodes: [analyse, stage], effect: read}
+  scan_injection:     {nodes: [analyse], effect: read}
+  plan_table:         {nodes: [analyse], effect: read}
+  write_staging:      {nodes: [stage], effect: staging_write}
+  validate_batch:     {nodes: [stage], effect: staging_write}
+  create_review:      {nodes: [stage], effect: control_write}
+  publish_version:    {nodes: [stage], effect: control_write}
+  set_message_status: {nodes: [ingest, analyse, stage, decide, finish], effect: control_write}
+  record_decision:    {nodes: [decide], effect: control_write, requires_human: true}
+  save_mapping:       {nodes: [decide], effect: control_write, requires_human: true}
+  mark_processed:     {nodes: [finish], effect: mailbox_write}
+  # Day 13. Listed now so the rule exists before the tool does; no node may call it yet.
+  load_target:        {nodes: [], effect: target_write, requires_approval: true}

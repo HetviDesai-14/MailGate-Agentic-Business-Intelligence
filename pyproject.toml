@@ -22,6 +22,9 @@ dependencies = [
     "pdfplumber>=0.11",
     "reportlab>=4.2",
     "defusedxml>=0.7",
+    "pyyaml>=6.0",
+    "langgraph>=1.0",
+    "langgraph-checkpoint-sqlite>=3.0",
 ]
 
 [project.optional-dependencies]

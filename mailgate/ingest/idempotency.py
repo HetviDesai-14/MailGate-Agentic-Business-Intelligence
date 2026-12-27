@@ -10,6 +10,7 @@ constraint violation from a concurrent run as "already registered".
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -18,7 +19,7 @@ from typing import Protocol
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import IntegrityError
 
-from .models import MailItem, RawAttachment
+from .models import MailItem, RawAttachment, sha256_hex
 
 
 @dataclass(frozen=True)
@@ -46,19 +47,33 @@ class IngestResult:
         return bool(self.attachments) and not self.new_attachments
 
 
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
 class RawStore:
     def __init__(self, root: Path) -> None:
         self.root = Path(root)
 
     def path_for(self, sha256: str) -> Path:
+        if not _SHA256.fullmatch(sha256):  # never let a name from an email become part of a path
+            raise ValueError("raw store keys must be lowercase SHA-256 hex digests")
         return self.root / sha256[:2] / sha256[2:4] / sha256
 
     def put(self, att: RawAttachment) -> str:
-        path = self.path_for(att.sha256)
+        return self._write(att.sha256, att.data)
+
+    def put_bytes(self, data: bytes) -> str:
+        """Store any blob (e.g. a whole .eml) and return its SHA-256."""
+        sha = sha256_hex(data)
+        self._write(sha, data)
+        return sha
+
+    def _write(self, sha256: str, data: bytes) -> str:
+        path = self.path_for(sha256)
         if not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_suffix(".tmp")
-            tmp.write_bytes(att.data)
+            tmp.write_bytes(data)
             tmp.replace(path)
         return path.relative_to(self.root).as_posix()
 
@@ -80,6 +95,7 @@ class MemoryLedger:
     def __init__(self) -> None:
         self.messages: dict[str, int] = {}
         self.attachments: dict[str, AttachmentRecord] = {}
+        self.first_seen: dict[str, int] = {}
         self.links: list[tuple[int, int, int, bool]] = []
 
     def register_message(self, item: MailItem) -> tuple[int, bool]:
@@ -92,12 +108,15 @@ class MemoryLedger:
     def register_attachment(self, message_db_id: int, position: int, att: RawAttachment,
                             storage_path: str) -> AttachmentRecord:
         existing = self.attachments.get(att.sha256)
-        if existing:
-            rec = AttachmentRecord(existing.id, att.sha256, True, existing.storage_path)
+        if existing:  # a duplicate only if first seen in another message (a retry is not a duplicate)
+            rec = AttachmentRecord(existing.id, att.sha256, self.first_seen[att.sha256] != message_db_id,
+                                   existing.storage_path)
         else:
             rec = AttachmentRecord(len(self.attachments) + 1, att.sha256, False, storage_path)
             self.attachments[att.sha256] = rec
-        self.links.append((message_db_id, position, rec.id, rec.is_duplicate))
+            self.first_seen[att.sha256] = message_db_id
+        if not any(m == message_db_id and p == position for m, p, _, _ in self.links):
+            self.links.append((message_db_id, position, rec.id, rec.is_duplicate))
         return rec
 
 
@@ -129,10 +148,11 @@ class SqlLedger:
 
     def register_attachment(self, message_db_id: int, position: int, att: RawAttachment,
                             storage_path: str) -> AttachmentRecord:
-        find = text("SELECT id, storage_path FROM mg.attachment WHERE sha256 = :s")
+        find = text("SELECT id, storage_path, first_seen_message_id FROM mg.attachment WHERE sha256 = :s")
         with self.engine.begin() as conn:
             row = conn.execute(find, {"s": att.sha256}).first()
-            duplicate = row is not None
+            # A duplicate only if first seen in another message: a retry of the same message is not.
+            duplicate = row is not None and int(row[2]) != message_db_id
             if row is None:
                 try:
                     with conn.begin_nested():
@@ -144,7 +164,7 @@ class SqlLedger:
                         path = storage_path
                 except IntegrityError:
                     row = conn.execute(find, {"s": att.sha256}).first()
-                    duplicate = True
+                    duplicate = int(row[2]) != message_db_id
             if row is not None:
                 att_id, path = row[0], row[1]
             exists = conn.execute(text(
@@ -158,6 +178,18 @@ class SqlLedger:
             return AttachmentRecord(int(att_id), att.sha256, duplicate, path)
 
 
+def register_attachments(res: IngestResult, ledger: Ledger, store: RawStore, max_attachment_bytes: int) -> None:
+    assert res.message_db_id is not None
+    for pos, att in enumerate(res.item.attachments):
+        if att.size > max_attachment_bytes:
+            res.rejected.append((att, f"attachment larger than {max_attachment_bytes} bytes"))
+            continue
+        if att.size == 0:
+            res.rejected.append((att, "empty attachment"))
+            continue
+        res.attachments.append((att, ledger.register_attachment(res.message_db_id, pos, att, store.put(att))))
+
+
 def ingest(items: Iterable[MailItem], ledger: Ledger, store: RawStore,
            max_attachment_bytes: int = 20 * 1024 * 1024) -> list[IngestResult]:
     results = []
@@ -167,13 +199,6 @@ def ingest(items: Iterable[MailItem], ledger: Ledger, store: RawStore,
             results.append(IngestResult(item, None, duplicate_message=True))
             continue
         res = IngestResult(item, msg_id)
-        for pos, att in enumerate(item.attachments):
-            if att.size > max_attachment_bytes:
-                res.rejected.append((att, f"attachment larger than {max_attachment_bytes} bytes"))
-                continue
-            if att.size == 0:
-                res.rejected.append((att, "empty attachment"))
-                continue
-            res.attachments.append((att, ledger.register_attachment(msg_id, pos, att, store.put(att))))
+        register_attachments(res, ledger, store, max_attachment_bytes)
         results.append(res)
     return results

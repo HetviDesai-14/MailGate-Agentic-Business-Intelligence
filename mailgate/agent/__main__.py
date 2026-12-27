@@ -1,0 +1,76 @@
+"""Command line for the ingestion agent (the review web UI comes later; this is the interim reviewer tool).
+
+    python -m mailgate.agent run [--limit N]          process the mailbox (pauses each email for review)
+    python -m mailgate.agent pending                  list emails waiting for a human
+    python -m mailgate.agent show THREAD              full review payload as JSON
+    python -m mailgate.agent approve THREAD --reviewer NAME [--batch ID ...] [--ack-injection]
+    python -m mailgate.agent reject  THREAD --reviewer NAME --comment TEXT [--batch ID ...] [--ack-injection]
+    python -m mailgate.agent dismiss THREAD --reviewer NAME   close a security-only review
+    python -m mailgate.agent retry THREAD             continue a failed email from its last checkpoint
+"""
+from __future__ import annotations
+
+import argparse
+import json
+
+from mailgate.ingest.mailbox import get_mailbox
+from mailgate.settings import get_settings
+
+from .factory import sql_services
+from .runner import Agent, sqlite_checkpointer
+
+
+def _print(obj: object) -> None:
+    print(json.dumps(obj, indent=1, default=str))
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(prog="python -m mailgate.agent")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    run = sub.add_parser("run")
+    run.add_argument("--limit", type=int)
+    sub.add_parser("pending")
+    for name in ("show", "retry"):
+        sub.add_parser(name).add_argument("thread")
+    for name in ("approve", "reject", "dismiss"):
+        p = sub.add_parser(name)
+        p.add_argument("thread")
+        p.add_argument("--reviewer", required=True)
+        if name != "dismiss":
+            p.add_argument("--batch", action="append")
+            p.add_argument("--ack-injection", action="store_true")
+        if name == "reject":
+            p.add_argument("--comment", required=True)
+    args = ap.parse_args()
+
+    settings = get_settings()
+    agent = Agent(sql_services(settings), sqlite_checkpointer(settings.state_dir))
+    if args.cmd == "run":
+        for r in agent.run(get_mailbox(settings), args.limit):
+            print(f"{r['external_id']:<40} {r['status'] or '-':<11} "
+                  f"{'waiting for review' if r['waiting_for_review'] else ''} "
+                  + "; ".join(f"{b['table']}: {b['VALID']} valid, {b['WARNING']} warn, {b['ERROR']} error"
+                              for b in r["batches"]))
+    elif args.cmd == "pending":
+        for p in agent.pending():
+            flag = "  [possible prompt injection]" if p["guard"].get("suspected") else ""
+            print(f"{p['thread_id']}  {p['subject'][:60]}{flag}")
+            for b in p["batches"]:
+                c = b["counts"]
+                print(f"    {b['batch_id']}  {b['target_table']:<15} v{b['version']}  rows {c['rows']}: "
+                      f"{c['VALID']} valid, {c['WARNING']} warning, {c['ERROR']} error  ({b['origin']})")
+    elif args.cmd == "show":
+        _print(agent.waiting(args.thread) or agent.summary(args.thread))
+    elif args.cmd == "retry":
+        _print(agent.retry(args.thread))
+    elif args.cmd == "approve":
+        _print(agent.approve_all(args.thread, args.reviewer, args.ack_injection, args.batch))
+    elif args.cmd == "reject":
+        _print(agent.reject_all(args.thread, args.reviewer, args.comment, args.ack_injection, args.batch))
+    elif args.cmd == "dismiss":
+        _print(agent.dismiss(args.thread, args.reviewer))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

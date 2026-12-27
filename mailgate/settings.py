@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     # Storage for raw attachments (content-addressed by SHA-256)
     raw_store_dir: Path = ROOT / "data" / "raw"
 
+    # Agent state (LangGraph checkpoints, SQLite)
+    state_dir: Path = ROOT / "data" / "state"
+
     # Guard limits
     max_attachment_bytes: int = 20 * 1024 * 1024
     max_text_chars: int = 200_000

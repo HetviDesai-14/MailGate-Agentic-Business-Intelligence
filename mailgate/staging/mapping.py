@@ -62,6 +62,14 @@ def apply_mapping(table: CleanTable, mapping: Mapping) -> list[dict[str, str]]:
     return [{target: row[i] for target, i in cols} for row in table.rows]
 
 
+def staged_hash(staged: list, mapping: Mapping) -> str:
+    """Hash of a staged batch as the reviewer sees it: every row's values AND its status.
+
+    A row's status decides whether it would be loaded (ERROR/EXCLUDED rows never are), so changing
+    a status after approval must invalidate the approval just like changing a value."""
+    return content_hash([{**r.values, "__row": r.row_num, "__status": r.status} for r in staged], mapping)
+
+
 def content_hash(rows: list[dict[str, str | None]], mapping: Mapping) -> str:
     """Hash of exactly what a reviewer approves: the staged values and the mapping."""
     canonical = json.dumps({"mapping": json.loads(mapping.model_dump_json(exclude={"version"})),
