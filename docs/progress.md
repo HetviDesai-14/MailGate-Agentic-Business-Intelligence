@@ -16,14 +16,15 @@ The planned schedule is in the README roadmap. "Day" means a development day, no
 | Attachment hashing and idempotency | ✅ Implemented and tested (in-memory and SQL Server ledgers) |
 | Extraction, preprocessing, injection guard | ✅ Implemented and tested |
 | Schema reflection and staging tables | ✅ Implemented and tested against SQL Server |
-| Validation engine | ⏳ Planned (next) |
-| LangGraph ingestion graph + human approval | ⏳ Planned |
-| Local LLM nodes (Ollama) | ⏳ Planned |
+| Validation engine | ✅ Implemented and tested (in-memory and SQL Server reference data) |
+| LangGraph ingestion graph + human approval | ✅ Implemented and tested (pauses for review, resumes after restart, audited tools, bounded retries) |
+| Local LLM nodes (Ollama): classification and column mapping | ✅ Implemented and measured on the synthetic mailbox |
+| Local LLM nodes: free-text extraction and correction suggestions | ⏳ Planned (next) |
 | Review dashboard | ⏳ Planned |
 | Transactional loader + lineage | ⏳ Planned |
 | Dashboard Intelligence Agent (automatic report design) | ⏳ Planned |
 | Streamlit fallback renderer | ⏳ Planned |
-| Benchmarking and evaluation report | ⏳ Planned. No results exist yet. |
+| Benchmarking and evaluation report | ⏳ Planned. Component measurements on synthetic data exist (below); the end-to-end benchmark does not. |
 
 ## Log
 
@@ -106,3 +107,76 @@ The planned schedule is in the README roadmap. "Day" means a development day, no
 - Build a held-out set of injection examples so the guard can be measured fairly.
 
 **Next:** the validation engine (types, constraints, foreign keys, in-batch and against-database duplicates), checked against the 103 planted errors.
+
+### 2026-12-26 (continued): validation, the agent and the local LLM (planned days 8–10)
+
+**Completed**
+- **Validation engine** (`mailgate/validate/`):
+  - checks every staged value against the reflected schema: type, required, length, integer range, decimal precision, check constraints (allowed values, bounds, first of month) and foreign keys
+  - resolves lookups (for example a dealership name or a VIN) to the key, only when there is exactly one match
+  - finds duplicates inside the batch (primary and unique keys) and conflicts with rows already in the database
+  - never guesses: the only automatic fixes are ones code can verify (letter case of an allowed value, a single exact lookup match), and each one is recorded; everything else is an error or warning for the reviewer, with a suggestion where one exists
+  - works with reference data read from SQL Server or held in memory (tests use a schema snapshot, `tests/fixtures/dbo_schema.json`, checked against the live database by a test)
+- **LangGraph agent** (`mailgate/agent/`):
+  - one graph thread per email: ingest → analyse (extract, injection guard, plan) → stage (staging tables, validation, review version) → **pause for human review** → decide → finish
+  - state is checkpointed to SQLite (`data/state/`), so a paused review survives a restart and resumes where it stopped
+  - approval must name a reviewer (the agent itself cannot approve), must be for the current version, and must match the content hash the reviewer saw; a message flagged by the injection guard needs an explicit acknowledgement
+  - every tool call goes through a registry that enforces `config/permissions.yaml` (which node may call which tool, which tools need a human) and writes an audit entry; denied calls are audited too
+  - transient database errors are retried at most 3 times with backoff; a message that still fails is marked FAILED (dead letter) and can be retried later without repeating finished steps
+  - a mapping confirmed by a reviewer is saved per sender and header set and reused next time
+  - command line: `python -m mailgate.agent run | pending | show | approve | reject | dismiss | retry`
+- **Model-independent LLM layer** (`mailgate/llm/`, `config/models.yaml`):
+  - each role (classifier, mapper, and the planned extractor, fixer and report designer) names a provider and model in YAML; the default is a local model through Ollama, and OpenAI or Anthropic are optional extras, so switching is a config change
+  - one call path, `StructuredLLM.ask()`: structured output only, validated against a Pydantic model; invalid output is dropped, never repaired; no tools are bound to any model
+  - email content is passed only inside `<untrusted_data>` delimiters that it cannot close; the system prompt says that content is data, never instructions
+  - every call is logged (`mg.llm_call_log`): role, model, latency, tokens, whether the output was valid, error
+  - an unreachable model returns no answer and the rules and the reviewer carry on
+- **Rules-first table and column matcher** (`mailgate/mapping/matcher.py`):
+  - rules use header similarity plus evidence from the values: allowed values, keys that exist in referenced tables, names or codes that match a referenced table, fixed-length codes, types
+  - the local model is asked only when the rules are unsure: which table, and which source column fills a missing or low-confidence target column
+  - model answers are limited to the real table, column and header names, and are used only if the data fits the column; columns filled by the model are flagged for the reviewer
+  - the agent uses it by default (`MAILGATE_PLANNER=llm`; `rules` turns model calls off, `exact` is the baseline)
+- Fix: the date parser no longer reads a 6-digit number such as an invoice number as a date.
+
+**Measured on the synthetic mailbox** (`python -m mailgate.bench.validation_eval`, `python -m mailgate.bench.mapping_eval --planner exact|rules|llm`)
+
+Validation, using the ground-truth column mapping (121 data tables, 2,093 rows):
+- 103 of 103 planted errors found, 0 missed, 0 false alarms; 0 of 1,990 clean rows wrongly rejected. Same result with reference data from SQL Server and from memory.
+
+Table classification and column mapping (123 extracted tables):
+
+| Planner | Table classification | Column precision | Column recall | Tables fully right | Time |
+|---|---|---|---|---|---|
+| Exact column names (baseline) | 0.154 | 1.000 | (only 17 tables matched) | 17/17 | – |
+| Rules only | 0.992 | 0.994 | 0.949 | 87/120 | 50 s |
+| Rules + `qwen3.5:4b` (Ollama, local) | 1.000 | 0.994 | 0.984 | 111/121 | 515 s |
+
+- The model was asked 65 times; all 65 answers were valid structured output; median latency 5.7 s on a 4 GB GPU.
+- The model fixed most header-only gaps (for example "Invoice Amount" → SalePrice, "Rebate" → DiscountAmount, "Town" → City, "Client" → FullName). It also swapped two money columns in one table that the rules had right ("Net Price" and "Discount"); both columns were flagged as model-filled, so the reviewer sees them. Remaining misses: "Line" → TargetID (5 tables), "MY"/"RRP" in one table, "Sales Region" in one table.
+
+Agent run over the whole mailbox (in memory, rules planner): 121 data messages paused for review, 4 prose-only messages marked irrelevant (free-text extraction is not built yet), 10 forwards marked duplicate, 14 irrelevant messages ignored, 1 irrelevant message with an injection attempt sent to review. After approving every batch: 122 of 122 reviews closed, 121 batches approved, 95 confirmed mappings saved, every tool call and node step audited.
+
+**Caveats.** The planted errors, header variants and injection attempts all come from this project's own generator, and the rules were developed against the same mailbox, so these numbers show the pieces work together. They are not real-world accuracy. A held-out set of emails is needed for that. The model results are from one run with temperature 0 and a fixed seed.
+
+**Tests:** 124 automated tests, all passing (the SQL Server and live-Ollama tests skip automatically when those services are not reachable):
+
+| Area | Tests |
+|---|---|
+| Power BI generation | 10 |
+| Synthetic mailbox | 7 |
+| Ingestion | 6 |
+| Extraction | 9 |
+| Parsing | 31 |
+| Guard | 5 |
+| Reflection and staging | 10 |
+| Validation | 21 |
+| Agent graph (in memory and SQL Server) | 9 |
+| LLM layer | 7 |
+| Matcher | 9 |
+
+**Open follow-ups**
+- Run the Gmail adapter against a real test account.
+- Build held-out emails (new header names, new layouts) to measure the guard and the matcher fairly.
+- Try a larger local model (7–9B) where hardware allows, and compare it with the same benchmark.
+
+**Next:** free-text extraction from email bodies and PDFs (every value must appear in the source text), and correction suggestions limited to what code can verify.
