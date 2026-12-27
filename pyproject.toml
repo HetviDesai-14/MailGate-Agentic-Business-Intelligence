@@ -25,10 +25,15 @@ dependencies = [
     "pyyaml>=6.0",
     "langgraph>=1.0",
     "langgraph-checkpoint-sqlite>=3.0",
+    "langchain-core>=1.0",
+    "langchain-ollama>=1.0",
 ]
 
 [project.optional-dependencies]
 gmail = ["google-api-python-client>=2.140", "google-auth-oauthlib>=1.2"]
+# Optional cloud models. Not needed: the default is a local model through Ollama.
+openai = ["langchain-openai>=1.0"]
+anthropic = ["langchain-anthropic>=1.0"]
 dev = ["pytest>=8.3"]
 
 [tool.setuptools.packages.find]
@@ -37,4 +42,7 @@ include = ["mailgate*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-markers = ["sqlserver: needs a migrated and seeded SQL Server (skipped automatically when unavailable)"]
+markers = [
+    "sqlserver: needs a migrated and seeded SQL Server (skipped automatically when unavailable)",
+    "ollama: needs a running Ollama server (skipped automatically when unavailable)",
+]

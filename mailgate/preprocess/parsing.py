@@ -71,6 +71,9 @@ def parse_date(s: str | None, *, day_first: bool | None = None) -> Parsed:
             return Parsed(distinct.pop(), "ok", "slash, unique reading")
         return Parsed(None, "ambiguous", " or ".join(f"{v.isoformat()} ({k})" for k, v in readings.items()))
     for fmt in _DATE_FORMATS:
+        # strptime accepts short numbers for %Y%m%d (e.g. "100023" -> 1000-02-03): require 8 digits.
+        if fmt == "%Y%m%d" and not re.fullmatch(r"\d{8}", t):
+            continue
         try:
             return Parsed(datetime.strptime(t, fmt).date(), "ok", fmt)
         except ValueError:

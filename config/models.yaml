@@ -1,0 +1,30 @@
+# Which model does which job. Change a line here to switch models; no code changes are needed.
+#
+# provider:
+#   ollama     local, free, the default (needs Ollama running: https://ollama.com)
+#   openai     optional cloud provider: pip install -e ".[openai]" and set OPENAI_API_KEY
+#   anthropic  optional cloud provider: pip install -e ".[anthropic]" and set ANTHROPIC_API_KEY
+#
+# Every role only returns structured JSON that code validates. No role is given tools, and email
+# content is always passed as untrusted data, never as instructions.
+#
+# qwen3.5:4b is the model available on the development machine (4 GB GPU). A 7-9B instruct model
+# with structured-output support is recommended where the hardware allows.
+
+defaults:
+  temperature: 0
+  timeout_s: 120
+  max_attempts: 2
+
+ollama:
+  base_url: http://localhost:11434
+  num_ctx: 8192
+  seed: 7
+  reasoning: false
+
+roles:
+  classifier:      {provider: ollama, model: "qwen3.5:4b"}
+  mapper:          {provider: ollama, model: "qwen3.5:4b"}
+  extractor:       {provider: ollama, model: "qwen3.5:4b"}   # free-text extraction (planned)
+  fixer:           {provider: ollama, model: "qwen3.5:4b"}   # correction suggestions (planned)
+  report_designer: {provider: ollama, model: "qwen3.5:4b"}   # dashboard design (planned)

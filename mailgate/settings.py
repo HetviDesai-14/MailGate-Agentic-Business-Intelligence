@@ -35,6 +35,13 @@ class Settings(BaseSettings):
     # Agent state (LangGraph checkpoints, SQLite)
     state_dir: Path = ROOT / "data" / "state"
 
+    # How tables are classified and mapped:
+    #   llm   rules first, the models in models_file for what the rules are unsure about (default)
+    #   rules rules only, no model calls
+    #   exact baseline: exact column names only
+    planner: str = "llm"
+    models_file: Path = ROOT / "config" / "models.yaml"
+
     # Guard limits
     max_attachment_bytes: int = 20 * 1024 * 1024
     max_text_chars: int = 200_000

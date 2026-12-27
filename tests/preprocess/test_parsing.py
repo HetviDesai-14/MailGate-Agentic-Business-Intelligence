@@ -33,6 +33,7 @@ def test_ambiguous_date_resolves_only_with_explicit_convention():
 
 
 @pytest.mark.parametrize("raw,status", [("31/02/2026", "invalid"), ("TBD", "invalid"), ("next week", "invalid"),
+                                        ("100023", "invalid"),  # an invoice number, not 1000-02-03
                                         ("", "empty"), ("  ", "empty"), ("-", "empty")])
 def test_bad_or_missing_dates(raw, status):
     assert parse_date(raw).status == status
