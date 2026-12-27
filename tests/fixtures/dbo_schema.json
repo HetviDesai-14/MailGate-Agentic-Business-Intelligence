@@ -1,0 +1,887 @@
+{
+ "Customer": {
+  "checks": [
+   {
+    "column": "CustomerType",
+    "definition": "([CustomerType]=N'Corporate' OR [CustomerType]=N'Fleet' OR [CustomerType]=N'Retail')",
+    "name": "CK_Customer_Type",
+    "understood": true
+   }
+  ],
+  "columns": [
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": true,
+    "kind": "int",
+    "max_length": null,
+    "name": "CustomerID",
+    "nullable": false,
+    "precision": null,
+    "scale": null,
+    "sql_type": "INTEGER"
+   },
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "text",
+    "max_length": 100,
+    "name": "FullName",
+    "nullable": false,
+    "precision": null,
+    "scale": null,
+    "sql_type": "NVARCHAR(100) COLLATE \"SQL_Latin1_General_CP1_CI_AS\""
+   },
+   {
+    "bounds": [],
+    "enum_values": [
+     "Corporate",
+     "Fleet",
+     "Retail"
+    ],
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "text",
+    "max_length": 20,
+    "name": "CustomerType",
+    "nullable": false,
+    "precision": null,
+    "scale": null,
+    "sql_type": "NVARCHAR(20) COLLATE \"SQL_Latin1_General_CP1_CI_AS\""
+   },
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "text",
+    "max_length": 60,
+    "name": "City",
+    "nullable": true,
+    "precision": null,
+    "scale": null,
+    "sql_type": "NVARCHAR(60) COLLATE \"SQL_Latin1_General_CP1_CI_AS\""
+   },
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "text",
+    "max_length": 120,
+    "name": "Email",
+    "nullable": true,
+    "precision": null,
+    "scale": null,
+    "sql_type": "NVARCHAR(120) COLLATE \"SQL_Latin1_General_CP1_CI_AS\""
+   },
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "uuid",
+    "max_length": null,
+    "name": "_mg_batch_id",
+    "nullable": true,
+    "precision": null,
+    "scale": null,
+    "sql_type": "UNIQUEIDENTIFIER"
+   },
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "int",
+    "max_length": null,
+    "name": "_mg_source_row",
+    "nullable": true,
+    "precision": null,
+    "scale": null,
+    "sql_type": "INTEGER"
+   }
+  ],
+  "foreign_keys": [],
+  "name": "Customer",
+  "primary_key": [
+   "CustomerID"
+  ],
+  "schema": "dbo",
+  "unique": []
+ },
+ "Dealership": {
+  "checks": [],
+  "columns": [
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": true,
+    "kind": "int",
+    "max_length": null,
+    "name": "DealershipID",
+    "nullable": false,
+    "precision": null,
+    "scale": null,
+    "sql_type": "INTEGER"
+   },
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "text",
+    "max_length": 100,
+    "name": "DealershipName",
+    "nullable": false,
+    "precision": null,
+    "scale": null,
+    "sql_type": "NVARCHAR(100) COLLATE \"SQL_Latin1_General_CP1_CI_AS\""
+   },
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "text",
+    "max_length": 60,
+    "name": "City",
+    "nullable": false,
+    "precision": null,
+    "scale": null,
+    "sql_type": "NVARCHAR(60) COLLATE \"SQL_Latin1_General_CP1_CI_AS\""
+   },
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "int",
+    "max_length": null,
+    "name": "RegionID",
+    "nullable": false,
+    "precision": null,
+    "scale": null,
+    "sql_type": "INTEGER"
+   },
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "date",
+    "max_length": null,
+    "name": "OpenedDate",
+    "nullable": true,
+    "precision": null,
+    "scale": null,
+    "sql_type": "DATE"
+   },
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "uuid",
+    "max_length": null,
+    "name": "_mg_batch_id",
+    "nullable": true,
+    "precision": null,
+    "scale": null,
+    "sql_type": "UNIQUEIDENTIFIER"
+   },
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "int",
+    "max_length": null,
+    "name": "_mg_source_row",
+    "nullable": true,
+    "precision": null,
+    "scale": null,
+    "sql_type": "INTEGER"
+   }
+  ],
+  "foreign_keys": [
+   {
+    "columns": [
+     "RegionID"
+    ],
+    "name": "FK_Dealership_Region",
+    "ref_columns": [
+     "RegionID"
+    ],
+    "ref_schema": "dbo",
+    "ref_table": "Region"
+   }
+  ],
+  "name": "Dealership",
+  "primary_key": [
+   "DealershipID"
+  ],
+  "schema": "dbo",
+  "unique": [
+   [
+    "DealershipName"
+   ]
+  ]
+ },
+ "Region": {
+  "checks": [],
+  "columns": [
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": true,
+    "kind": "int",
+    "max_length": null,
+    "name": "RegionID",
+    "nullable": false,
+    "precision": null,
+    "scale": null,
+    "sql_type": "INTEGER"
+   },
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "text",
+    "max_length": 50,
+    "name": "RegionName",
+    "nullable": false,
+    "precision": null,
+    "scale": null,
+    "sql_type": "NVARCHAR(50) COLLATE \"SQL_Latin1_General_CP1_CI_AS\""
+   },
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "text",
+    "max_length": 50,
+    "name": "Country",
+    "nullable": false,
+    "precision": null,
+    "scale": null,
+    "sql_type": "NVARCHAR(50) COLLATE \"SQL_Latin1_General_CP1_CI_AS\""
+   },
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "uuid",
+    "max_length": null,
+    "name": "_mg_batch_id",
+    "nullable": true,
+    "precision": null,
+    "scale": null,
+    "sql_type": "UNIQUEIDENTIFIER"
+   },
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "int",
+    "max_length": null,
+    "name": "_mg_source_row",
+    "nullable": true,
+    "precision": null,
+    "scale": null,
+    "sql_type": "INTEGER"
+   }
+  ],
+  "foreign_keys": [],
+  "name": "Region",
+  "primary_key": [
+   "RegionID"
+  ],
+  "schema": "dbo",
+  "unique": [
+   [
+    "RegionName"
+   ]
+  ]
+ },
+ "RegionalTarget": {
+  "checks": [
+   {
+    "column": "TargetMonth",
+    "definition": "(datepart(day,[TargetMonth])=(1))",
+    "name": "CK_RegionalTarget_Month",
+    "understood": true
+   },
+   {
+    "column": "TargetRevenue",
+    "definition": "([TargetRevenue]>=(0))",
+    "name": "CK_RegionalTarget_Revenue",
+    "understood": true
+   },
+   {
+    "column": "TargetUnits",
+    "definition": "([TargetUnits]>=(0))",
+    "name": "CK_RegionalTarget_Units",
+    "understood": true
+   }
+  ],
+  "columns": [
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": true,
+    "kind": "int",
+    "max_length": null,
+    "name": "TargetID",
+    "nullable": false,
+    "precision": null,
+    "scale": null,
+    "sql_type": "INTEGER"
+   },
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "int",
+    "max_length": null,
+    "name": "RegionID",
+    "nullable": false,
+    "precision": null,
+    "scale": null,
+    "sql_type": "INTEGER"
+   },
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": true,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "date",
+    "max_length": null,
+    "name": "TargetMonth",
+    "nullable": false,
+    "precision": null,
+    "scale": null,
+    "sql_type": "DATE"
+   },
+   {
+    "bounds": [
+     {
+      "op": ">=",
+      "value": "0"
+     }
+    ],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "int",
+    "max_length": null,
+    "name": "TargetUnits",
+    "nullable": false,
+    "precision": null,
+    "scale": null,
+    "sql_type": "INTEGER"
+   },
+   {
+    "bounds": [
+     {
+      "op": ">=",
+      "value": "0"
+     }
+    ],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "decimal",
+    "max_length": null,
+    "name": "TargetRevenue",
+    "nullable": false,
+    "precision": 14,
+    "scale": 2,
+    "sql_type": "DECIMAL(14, 2)"
+   },
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "uuid",
+    "max_length": null,
+    "name": "_mg_batch_id",
+    "nullable": true,
+    "precision": null,
+    "scale": null,
+    "sql_type": "UNIQUEIDENTIFIER"
+   },
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "int",
+    "max_length": null,
+    "name": "_mg_source_row",
+    "nullable": true,
+    "precision": null,
+    "scale": null,
+    "sql_type": "INTEGER"
+   }
+  ],
+  "foreign_keys": [
+   {
+    "columns": [
+     "RegionID"
+    ],
+    "name": "FK_RegionalTarget_Region",
+    "ref_columns": [
+     "RegionID"
+    ],
+    "ref_schema": "dbo",
+    "ref_table": "Region"
+   }
+  ],
+  "name": "RegionalTarget",
+  "primary_key": [
+   "TargetID"
+  ],
+  "schema": "dbo",
+  "unique": [
+   [
+    "RegionID",
+    "TargetMonth"
+   ]
+  ]
+ },
+ "Sale": {
+  "checks": [
+   {
+    "column": "DiscountAmount",
+    "definition": "([DiscountAmount]>=(0))",
+    "name": "CK_Sale_Discount",
+    "understood": true
+   },
+   {
+    "column": "PaymentType",
+    "definition": "([PaymentType]=N'Lease' OR [PaymentType]=N'Loan' OR [PaymentType]=N'Cash')",
+    "name": "CK_Sale_Payment",
+    "understood": true
+   },
+   {
+    "column": "SalePrice",
+    "definition": "([SalePrice]>(0))",
+    "name": "CK_Sale_Price",
+    "understood": true
+   }
+  ],
+  "columns": [
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": true,
+    "kind": "int",
+    "max_length": null,
+    "name": "SaleID",
+    "nullable": false,
+    "precision": null,
+    "scale": null,
+    "sql_type": "INTEGER"
+   },
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "date",
+    "max_length": null,
+    "name": "SaleDate",
+    "nullable": false,
+    "precision": null,
+    "scale": null,
+    "sql_type": "DATE"
+   },
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "int",
+    "max_length": null,
+    "name": "DealershipID",
+    "nullable": false,
+    "precision": null,
+    "scale": null,
+    "sql_type": "INTEGER"
+   },
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "int",
+    "max_length": null,
+    "name": "CustomerID",
+    "nullable": false,
+    "precision": null,
+    "scale": null,
+    "sql_type": "INTEGER"
+   },
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "int",
+    "max_length": null,
+    "name": "VehicleID",
+    "nullable": false,
+    "precision": null,
+    "scale": null,
+    "sql_type": "INTEGER"
+   },
+   {
+    "bounds": [
+     {
+      "op": ">",
+      "value": "0"
+     }
+    ],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "decimal",
+    "max_length": null,
+    "name": "SalePrice",
+    "nullable": false,
+    "precision": 12,
+    "scale": 2,
+    "sql_type": "DECIMAL(12, 2)"
+   },
+   {
+    "bounds": [
+     {
+      "op": ">=",
+      "value": "0"
+     }
+    ],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": true,
+    "is_pk": false,
+    "kind": "decimal",
+    "max_length": null,
+    "name": "DiscountAmount",
+    "nullable": false,
+    "precision": 12,
+    "scale": 2,
+    "sql_type": "DECIMAL(12, 2)"
+   },
+   {
+    "bounds": [],
+    "enum_values": [
+     "Cash",
+     "Lease",
+     "Loan"
+    ],
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "text",
+    "max_length": 20,
+    "name": "PaymentType",
+    "nullable": false,
+    "precision": null,
+    "scale": null,
+    "sql_type": "NVARCHAR(20) COLLATE \"SQL_Latin1_General_CP1_CI_AS\""
+   },
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "uuid",
+    "max_length": null,
+    "name": "_mg_batch_id",
+    "nullable": true,
+    "precision": null,
+    "scale": null,
+    "sql_type": "UNIQUEIDENTIFIER"
+   },
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "int",
+    "max_length": null,
+    "name": "_mg_source_row",
+    "nullable": true,
+    "precision": null,
+    "scale": null,
+    "sql_type": "INTEGER"
+   }
+  ],
+  "foreign_keys": [
+   {
+    "columns": [
+     "CustomerID"
+    ],
+    "name": "FK_Sale_Customer",
+    "ref_columns": [
+     "CustomerID"
+    ],
+    "ref_schema": "dbo",
+    "ref_table": "Customer"
+   },
+   {
+    "columns": [
+     "DealershipID"
+    ],
+    "name": "FK_Sale_Dealership",
+    "ref_columns": [
+     "DealershipID"
+    ],
+    "ref_schema": "dbo",
+    "ref_table": "Dealership"
+   },
+   {
+    "columns": [
+     "VehicleID"
+    ],
+    "name": "FK_Sale_Vehicle",
+    "ref_columns": [
+     "VehicleID"
+    ],
+    "ref_schema": "dbo",
+    "ref_table": "Vehicle"
+   }
+  ],
+  "name": "Sale",
+  "primary_key": [
+   "SaleID"
+  ],
+  "schema": "dbo",
+  "unique": []
+ },
+ "Vehicle": {
+  "checks": [
+   {
+    "column": "FuelType",
+    "definition": "([FuelType]=N'Electric' OR [FuelType]=N'Hybrid' OR [FuelType]=N'Diesel' OR [FuelType]=N'Petrol')",
+    "name": "CK_Vehicle_Fuel",
+    "understood": true
+   },
+   {
+    "column": "MSRP",
+    "definition": "([MSRP]>(0))",
+    "name": "CK_Vehicle_MSRP",
+    "understood": true
+   },
+   {
+    "column": "Segment",
+    "definition": "([Segment]=N'Van' OR [Segment]=N'Pickup' OR [Segment]=N'Hatchback' OR [Segment]=N'Sedan' OR [Segment]=N'SUV')",
+    "name": "CK_Vehicle_Segment",
+    "understood": true
+   }
+  ],
+  "columns": [
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": true,
+    "kind": "int",
+    "max_length": null,
+    "name": "VehicleID",
+    "nullable": false,
+    "precision": null,
+    "scale": null,
+    "sql_type": "INTEGER"
+   },
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "text",
+    "max_length": 17,
+    "name": "VIN",
+    "nullable": false,
+    "precision": null,
+    "scale": null,
+    "sql_type": "CHAR(17) COLLATE \"SQL_Latin1_General_CP1_CI_AS\""
+   },
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "text",
+    "max_length": 50,
+    "name": "Model",
+    "nullable": false,
+    "precision": null,
+    "scale": null,
+    "sql_type": "NVARCHAR(50) COLLATE \"SQL_Latin1_General_CP1_CI_AS\""
+   },
+   {
+    "bounds": [],
+    "enum_values": [
+     "Hatchback",
+     "Pickup",
+     "SUV",
+     "Sedan",
+     "Van"
+    ],
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "text",
+    "max_length": 20,
+    "name": "Segment",
+    "nullable": false,
+    "precision": null,
+    "scale": null,
+    "sql_type": "NVARCHAR(20) COLLATE \"SQL_Latin1_General_CP1_CI_AS\""
+   },
+   {
+    "bounds": [],
+    "enum_values": [
+     "Diesel",
+     "Electric",
+     "Hybrid",
+     "Petrol"
+    ],
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "text",
+    "max_length": 20,
+    "name": "FuelType",
+    "nullable": false,
+    "precision": null,
+    "scale": null,
+    "sql_type": "NVARCHAR(20) COLLATE \"SQL_Latin1_General_CP1_CI_AS\""
+   },
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "int",
+    "max_length": null,
+    "name": "ModelYear",
+    "nullable": false,
+    "precision": null,
+    "scale": null,
+    "sql_type": "SMALLINT"
+   },
+   {
+    "bounds": [
+     {
+      "op": ">",
+      "value": "0"
+     }
+    ],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "decimal",
+    "max_length": null,
+    "name": "MSRP",
+    "nullable": false,
+    "precision": 12,
+    "scale": 2,
+    "sql_type": "DECIMAL(12, 2)"
+   },
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "uuid",
+    "max_length": null,
+    "name": "_mg_batch_id",
+    "nullable": true,
+    "precision": null,
+    "scale": null,
+    "sql_type": "UNIQUEIDENTIFIER"
+   },
+   {
+    "bounds": [],
+    "enum_values": null,
+    "first_of_month": false,
+    "has_default": false,
+    "is_pk": false,
+    "kind": "int",
+    "max_length": null,
+    "name": "_mg_source_row",
+    "nullable": true,
+    "precision": null,
+    "scale": null,
+    "sql_type": "INTEGER"
+   }
+  ],
+  "foreign_keys": [],
+  "name": "Vehicle",
+  "primary_key": [
+   "VehicleID"
+  ],
+  "schema": "dbo",
+  "unique": [
+   [
+    "VIN"
+   ]
+  ]
+ }
+}
