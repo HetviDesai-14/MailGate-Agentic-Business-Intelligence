@@ -299,6 +299,8 @@ def validate_rows(target: TargetTable, mapping: Mapping, reference: ReferenceDat
 def staging_errors(row: RowResult) -> list[dict]:
     """JSON-safe issue list for stg.<Table>_stg.errors_json."""
     def safe(v: Any) -> Any:
+        if isinstance(v, (list, tuple)):
+            return [safe(x) for x in v]
         return v if v is None or isinstance(v, (str, int, bool)) else str(v)
 
     return [{k: safe(v) for k, v in i.items()} for i in row.issues]

@@ -65,19 +65,22 @@ def chat_model(cfg: RoleConfig) -> Any:
 
         return ChatOllama(model=cfg.model, base_url=o.get("base_url"), temperature=o.get("temperature", 0),
                           num_ctx=o.get("num_ctx"), seed=o.get("seed"), reasoning=o.get("reasoning", False),
+                          num_predict=o.get("max_output_tokens"),
                           client_kwargs={"timeout": o.get("timeout_s", 120)})
     if cfg.provider == "openai":
         try:
             from langchain_openai import ChatOpenAI
         except ImportError as e:
             raise LLMUnavailable('OpenAI support needs: pip install -e ".[openai]"') from e
-        return ChatOpenAI(model=cfg.model, temperature=o.get("temperature", 0), timeout=o.get("timeout_s", 120))
+        return ChatOpenAI(model=cfg.model, temperature=o.get("temperature", 0), timeout=o.get("timeout_s", 120),
+                          max_tokens=o.get("max_output_tokens"))
     if cfg.provider == "anthropic":
         try:
             from langchain_anthropic import ChatAnthropic
         except ImportError as e:
             raise LLMUnavailable('Anthropic support needs: pip install -e ".[anthropic]"') from e
-        return ChatAnthropic(model=cfg.model, timeout=o.get("timeout_s", 120))
+        return ChatAnthropic(model=cfg.model, timeout=o.get("timeout_s", 120),
+                             max_tokens=o.get("max_output_tokens") or 1024)
     raise LLMUnavailable(f"unknown provider {cfg.provider!r}")
 
 

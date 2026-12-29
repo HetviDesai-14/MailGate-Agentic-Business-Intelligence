@@ -116,6 +116,8 @@ def parse_int(s: str | None) -> Parsed:
     t = s.strip().replace(",", "") if re.fullmatch(r"\s*\d{1,3}(,\d{3})+\s*", s) else s.strip()
     if re.fullmatch(r"[+-]?\d+", t):
         return Parsed(int(t), "ok")
+    if re.fullmatch(r"#\s?\d+", t):  # "#555": a number sign is notation, not part of the value
+        return Parsed(int(t[1:]), "ok", "number sign")
     if re.fullmatch(r"[+-]?\d+\.0+", t):  # e.g. Excel float 1429.0
         return Parsed(int(float(t)), "ok", "integral float")
     return Parsed(None, "invalid", "not an integer")

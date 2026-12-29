@@ -36,6 +36,11 @@ class ReferenceData:
         self._rows: dict[str, list[dict]] = {}
         self._indexes: dict[tuple[str, tuple[str, ...]], dict] = {}
 
+    def invalidate(self) -> None:
+        """Forget cached rows, e.g. after a load changed the tables."""
+        self._rows.clear()
+        self._indexes.clear()
+
     # -- subclasses provide this
     def _load(self, table: str) -> list[dict]:
         raise NotImplementedError
