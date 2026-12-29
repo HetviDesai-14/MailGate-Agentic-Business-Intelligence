@@ -32,8 +32,11 @@ class Mapping(BaseModel):
     unmapped_sources: list[str] = Field(default_factory=list)
     version: int = 1
 
-    def check_against(self, target: TargetTable, source_headers: list[str]) -> list[str]:
-        """Structural problems (empty list == usable). Missing required columns are problems too."""
+    def check_against(self, target: TargetTable, source_headers: list[str],
+                      tables: dict[str, TargetTable] | None = None) -> list[str]:
+        """Structural problems (empty list == usable). Missing required columns are problems too.
+
+        A lookup must follow the column's own foreign key; with `tables`, the matched column must exist."""
         problems = []
         lower_sources = {h.lower() for h in source_headers}
         seen_targets = set()
@@ -42,6 +45,13 @@ class Mapping(BaseModel):
                 problems.append(f"source column {c.source!r} not in table")
             if target.column(c.target) is None or target.column(c.target).is_lineage:  # type: ignore[union-attr]
                 problems.append(f"target column {c.target!r} not in {target.name}")
+            if c.how == "lookup":
+                fk = target.fk_for(target.column(c.target).name) if target.column(c.target) else None
+                if fk is None or fk.ref_table.lower() != (c.lookup_table or "").lower():
+                    problems.append(f"{c.target!r} cannot be looked up in {c.lookup_table!r}")
+                elif tables is not None and (tables.get(fk.ref_table) is None
+                                             or tables[fk.ref_table].column(c.lookup_column or "") is None):
+                    problems.append(f"{c.lookup_table}.{c.lookup_column} does not exist")
             if c.target.lower() in seen_targets:
                 problems.append(f"target column {c.target!r} mapped twice")
             seen_targets.add(c.target.lower())
