@@ -1,0 +1,9 @@
+# Manual baseline for the evaluation report: how long the same work takes by hand, without MailGate.
+# Fill in REAL measurements (use a stopwatch). Rows starting with # are ignored. Leave it empty if not measured:
+# the evaluation report then says the manual comparison was not measured, instead of guessing.
+#
+# task:
+#   ingest  open one email, copy or re-key its data into the SQL Server table, check it (one row per email)
+#   report  build a dashboard by hand in Power BI Desktop from the loaded tables (one row per report)
+# email_file: a file from data/mailbox (for ingest rows), empty for report rows
+email_file,task,minutes,notes
