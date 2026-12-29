@@ -6,6 +6,7 @@
 #   staging_write   stg.* staging tables
 #   mailbox_write   mailbox labels (never deletes or sends)
 #   target_write    the real dbo.* tables
+#   report_write    files under the reports folder (generated Power BI projects)
 #
 # requires_human: the call must come from a human decision (actor is not "agent")
 # requires_approval: the batch must be APPROVED, with a matching content hash
@@ -14,16 +15,27 @@
 
 tools:
   ingest_message:     {nodes: [ingest], effect: control_write}
-  extract_tables:     {nodes: [analyse, stage], effect: read}
-  scan_injection:     {nodes: [analyse], effect: read}
+  extract_tables:     {nodes: [analyse, stage, decide], effect: read}
+  extract_free_text:  {nodes: [analyse], effect: control_write}   # extractor model; result kept in the raw store
+  scan_injection:     {nodes: [classify, analyse], effect: read}
+  classify_email:     {nodes: [classify], effect: read}   # rules, then the email_classifier model (metadata + preview only)
   plan_table:         {nodes: [analyse], effect: read}
   write_staging:      {nodes: [stage], effect: staging_write}
-  validate_batch:     {nodes: [stage], effect: staging_write}
+  validate_batch:     {nodes: [stage, decide], effect: staging_write}
   create_review:      {nodes: [stage], effect: control_write}
-  publish_version:    {nodes: [stage], effect: control_write}
-  set_message_status: {nodes: [ingest, analyse, stage, decide, finish], effect: control_write}
+  publish_version:    {nodes: [stage, decide], effect: control_write}
+  set_message_status: {nodes: [ingest, classify, email_decide, analyse, stage, decide, finish], effect: control_write}
   record_decision:    {nodes: [decide], effect: control_write, requires_human: true}
   save_mapping:       {nodes: [decide], effect: control_write, requires_human: true}
+  restage_batch:      {nodes: [decide], effect: staging_write, requires_human: true}   # reviewer edits / remaps
   mark_processed:     {nodes: [finish], effect: mailbox_write}
-  # Day 13. Listed now so the rule exists before the tool does; no node may call it yet.
-  load_target:        {nodes: [], effect: target_write, requires_approval: true}
+  # The only tool that writes the real tables. The loader itself re-checks the approval (status,
+  # reviewer, version, content hash) inside the load transaction, whoever calls it.
+  load_target:        {nodes: [load], effect: target_write, requires_approval: true}
+
+  # Report generation agent (mailgate/report/graph.py). It reads the loaded tables and writes files;
+  # the report designer model only chooses among candidate ids and gets no tools.
+  profile_dataset:    {nodes: [profile], effect: read}
+  design_report:      {nodes: [design], effect: read}
+  write_report:       {nodes: [write], effect: report_write}
+  record_report:      {nodes: [record], effect: control_write}

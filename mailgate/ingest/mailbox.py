@@ -54,18 +54,30 @@ class LocalMailbox:
 class GmailMailbox:
     """Gmail API adapter (pip install -e ".[gmail]").
 
-    Reads messages carrying `settings.gmail_label` and, once processed, swaps that label for
-    `settings.gmail_processed_label`. Scope gmail.modify is the narrowest scope that allows label
-    changes; MailGate never sends, trashes or deletes mail.
+    Two sources (settings.gmail_source):
+    - "label" (default): messages carrying `gmail_label`; once processed that label is swapped for
+      `gmail_processed_label`. A Gmail filter decides which emails get the label.
+    - "inbox": every inbox message without `gmail_processed_label`, which is added once processed.
+      Only for a dedicated reporting mailbox, and refused unless `gmail_inbox_authorized` is true.
+
+    Scope gmail.modify is the narrowest scope that allows label changes; MailGate never sends,
+    trashes or deletes mail. Ids already downloaded by this process are not downloaded again (the
+    watch loop sees emails waiting for review in every cycle).
     """
 
     name = "gmail"
     SCOPES = ["https://www.googleapis.com/auth/gmail.modify"]
 
-    def __init__(self, settings: Settings | None = None) -> None:
+    def __init__(self, settings: Settings | None = None, service=None) -> None:  # noqa: ANN001
         self.settings = settings or get_settings()
-        self._service = None
+        if self.settings.gmail_source not in ("label", "inbox"):
+            raise ValueError(f"unknown gmail_source {self.settings.gmail_source!r}: use label or inbox")
+        if self.settings.gmail_source == "inbox" and not self.settings.gmail_inbox_authorized:
+            raise RuntimeError("gmail_source=inbox reads every email in the inbox: use it only for a dedicated "
+                               "reporting mailbox and set MAILGATE_GMAIL_INBOX_AUTHORIZED=true to confirm")
+        self._service = service  # injectable for tests
         self._label_ids: dict[str, str] = {}
+        self._seen: set[str] = set()
 
     def _svc(self):  # noqa: ANN202
         if self._service is None:
@@ -108,15 +120,26 @@ class GmailMailbox:
             self._label_ids[name] = lbl["id"]
         return self._label_ids[name]
 
+    def _query(self) -> dict:
+        if self.settings.gmail_source == "inbox":
+            # Gmail search writes nested label names with "-" for "/" and spaces (MailGate/Processed ->
+            # mailgate-processed).
+            name = self.settings.gmail_processed_label.replace("/", "-").replace(" ", "-").lower()
+            return {"q": f"in:inbox -label:{name}"}
+        return {"labelIds": [self._label_id(self.settings.gmail_label)]}
+
     def fetch_raw(self) -> Iterator[tuple[str, bytes]]:
         svc = self._svc()
-        label = self._label_id(self.settings.gmail_label)
+        query = self._query()
         page_token = None
         while True:
-            resp = svc.users().messages().list(userId="me", labelIds=[label], pageToken=page_token,
-                                               maxResults=100).execute()
+            resp = svc.users().messages().list(userId="me", pageToken=page_token, maxResults=100,
+                                               **query).execute()
             for ref in resp.get("messages", []):
+                if ref["id"] in self._seen:
+                    continue
                 full = svc.users().messages().get(userId="me", id=ref["id"], format="raw").execute()
+                self._seen.add(ref["id"])
                 yield ref["id"], base64.urlsafe_b64decode(full["raw"].encode("ascii"))
             page_token = resp.get("nextPageToken")
             if not page_token:
@@ -127,8 +150,9 @@ class GmailMailbox:
             yield parse_eml(raw, mailbox=self.name, external_id=ext_id)
 
     def mark_processed_id(self, external_id: str) -> None:
-        body = {"addLabelIds": [self._label_id(self.settings.gmail_processed_label, create=True)],
-                "removeLabelIds": [self._label_id(self.settings.gmail_label)]}
+        body = {"addLabelIds": [self._label_id(self.settings.gmail_processed_label, create=True)]}
+        if self.settings.gmail_source == "label":
+            body["removeLabelIds"] = [self._label_id(self.settings.gmail_label)]
         self._svc().users().messages().modify(userId="me", id=external_id, body=body).execute()
 
     def mark_processed(self, item: MailItem) -> None:

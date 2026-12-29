@@ -24,10 +24,20 @@ class Settings(BaseSettings):
     # Mailbox
     mailbox: str = "local"  # "local" | "gmail"
     mailbox_dir: Path = ROOT / "data" / "mailbox"
+    # "label": read only emails carrying gmail_label (a Gmail filter decides which).
+    # "inbox": read the whole inbox; only for a dedicated reporting mailbox, and only with
+    # gmail_inbox_authorized=true (an explicit decision that MailGate may read everything in it).
+    gmail_source: str = "label"
+    gmail_inbox_authorized: bool = False
     gmail_label: str = "MailGate/Inbox"
     gmail_processed_label: str = "MailGate/Processed"
     gmail_credentials_file: Path = ROOT / "secrets" / "gmail_client_secret.json"
     gmail_token_file: Path = ROOT / "secrets" / "gmail_token.json"
+
+    # First human approval: every new email is classified (rules, then the email_classifier model)
+    # and waits in Email Review until a person approves it for processing or rejects it.
+    email_review: bool = True
+    email_classifier: str = "llm"  # "llm" (rules first, model for unclear emails) | "rules" (no model)
 
     # Storage for raw attachments (content-addressed by SHA-256)
     raw_store_dir: Path = ROOT / "data" / "raw"
@@ -41,6 +51,14 @@ class Settings(BaseSettings):
     #   exact baseline: exact column names only
     planner: str = "llm"
     models_file: Path = ROOT / "config" / "models.yaml"
+    # Let the fixer model pick a correction from the candidates when no rule decides (off by default:
+    # suggestions are then rule-based only; the reviewer always sees every candidate).
+    llm_fixer: bool = False
+
+    # Report generation after each successful load
+    report_on_load: bool = True
+    report_designer: str = "llm"  # llm (report_designer model, rules as fallback) | rules
+    reports_dir: Path = ROOT / "output" / "reports"
 
     # Guard limits
     max_attachment_bytes: int = 20 * 1024 * 1024

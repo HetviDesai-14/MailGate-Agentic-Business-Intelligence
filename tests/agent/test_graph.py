@@ -29,8 +29,14 @@ def targets():
 
 
 @pytest.fixture(scope="session")
-def reference():
+def _seeded():
     return MemoryReference.from_synthetic()
+
+
+@pytest.fixture
+def reference(_seeded):
+    """A fresh copy per test: approved batches are loaded into it."""
+    return MemoryReference({t: list(rows) for t, rows in _seeded.tables.items()})
 
 
 @pytest.fixture
@@ -54,7 +60,7 @@ def test_whole_mailbox_routes_every_email(make_agent, mailbox_dir, labels):
     results = agent.run(LocalMailbox(mailbox_dir))
     got = Counter((labels[r["external_id"]]["kind"], r["status"]) for r in results)
     assert got[("data", "REVIEW")] == 121  # every structured data email is staged and paused
-    assert got[("data", "IRRELEVANT")] == 4  # prose-only emails: free-text extraction comes later
+    assert got[("data", "IRRELEVANT")] == 4  # prose-only emails: no free-text extractor in these services
     assert got[("forward", "DUPLICATE")] == 10
     assert got[("irrelevant", "IRRELEVANT")] == 14
     assert got[("irrelevant", "REVIEW")] == 1  # irrelevant, but an injection attempt: a human must look
@@ -76,9 +82,9 @@ def test_pause_then_approve_exactly_what_was_shown(make_agent, mailbox_dir, labe
     assert after["waiting_for_review"] and any("refused" in n for n in after["notes"])
 
     done = agent.approve_all(r["thread_id"], "Test Reviewer")
-    assert done["status"] == "DONE" and done["batches"][0]["status"] == "APPROVED"
+    assert done["status"] == "DONE" and done["batches"][0]["status"] == "LOADED"
     rec = agent.s.control.get_batch(batch["batch_id"])
-    assert (rec.status, rec.approved_by, rec.approved_version) == ("APPROVED", "Test Reviewer", batch["version"])
+    assert (rec.status, rec.approved_by, rec.approved_version) == ("LOADED", "Test Reviewer", batch["version"])
     assert rec.approved_content_hash == batch["content_hash"]
 
 

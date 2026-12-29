@@ -13,8 +13,9 @@
 
 defaults:
   temperature: 0
-  timeout_s: 120
+  timeout_s: 180
   max_attempts: 2
+  max_output_tokens: 1024   # caps a runaway answer; structured answers here are far shorter
 
 ollama:
   base_url: http://localhost:11434
@@ -23,8 +24,9 @@ ollama:
   reasoning: false
 
 roles:
+  email_classifier: {provider: ollama, model: "qwen3.5:4b", max_output_tokens: 256}   # Relevant / Irrelevant / Uncertain
   classifier:      {provider: ollama, model: "qwen3.5:4b"}
   mapper:          {provider: ollama, model: "qwen3.5:4b"}
-  extractor:       {provider: ollama, model: "qwen3.5:4b"}   # free-text extraction (planned)
-  fixer:           {provider: ollama, model: "qwen3.5:4b"}   # correction suggestions (planned)
+  extractor:       {provider: ollama, model: "qwen3.5:4b", max_output_tokens: 3072}   # free-text rows
+  fixer:           {provider: ollama, model: "qwen3.5:4b"}   # correction suggestions (closed choices)
   report_designer: {provider: ollama, model: "qwen3.5:4b"}   # dashboard design (planned)
