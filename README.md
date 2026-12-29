@@ -4,12 +4,12 @@
 
 MailGate shows how agentic AI, deterministic data engineering and business intelligence can work together to reduce manual, email-based reporting effort. It runs on your own machine: orchestration in Python and LangGraph, reasoning by a local LLM through Ollama, and no mandatory paid AI API.
 
-> **Status: early development. Planned days 1–10 of a 20-day MVP are complete.**
-> The Power BI generation proof of concept works and has been verified in Power BI Desktop.
-> Ingestion, extraction, the injection guard, staging and validation are implemented and tested.
-> The LangGraph agent runs each email through these steps and pauses for human approval. A local LLM (Ollama) classifies tables and maps columns where the rules are unsure.
-> Free-text extraction, the review web UI, the loader into production tables and automatic report design are **planned and not implemented yet**.
-> See [What works today](#what-works-today) and the [Roadmap](#roadmap).
+> **Status: MVP complete (planned days 1–20). Synthetic data only; not production-hardened.**
+> A **watch loop** checks the mailbox every minute. Each new email is sorted as Relevant, Irrelevant or Uncertain (rules first, the local LLM for unclear ones) and **waits in Email Review**: nothing is extracted until a person approves it.
+> An approved email goes through extraction, the injection guard, table and column matching (rules first, a local LLM for the gaps), staging and validation, then **waits for a named reviewer** in a local web UI. Only approved rows are loaded into SQL Server, in one transaction, with row-level lineage.
+> After each load, a **report agent** profiles the tables, chooses KPIs and charts, and writes a **new Power BI project** (TMDL + DAX + PBIR) that passes offline verification; the same report also runs in a **Streamlit** fallback.
+> The Power BI proof of concept was opened and refreshed in Power BI Desktop; projects written by the report agent use the same formats and visual types, and pass the same offline checks, but have not been opened in Desktop yet.
+> See [What works today](#what-works-today), the [evaluation report](docs/evaluation_report.md) and the [Roadmap](#roadmap).
 
 ---
 
@@ -31,32 +31,39 @@ MailGate splits the work into three parts:
 
 ```mermaid
 flowchart LR
-  MB[Mailbox<br/>Gmail or local .eml] --> IDEM{Seen before?<br/>message-id / SHA-256}
-  IDEM -- new --> EX[Extract<br/>xlsx csv pdf json xml body]
+  W[Watch loop<br/>every 60 s] --> MB[Mailbox<br/>Gmail or local .eml]
+  MB --> IDEM{Seen before?<br/>message-id / SHA-256}
+  IDEM -- new --> EC[Classify email<br/>rules, then LLM<br/>metadata + preview only]
+  EC --> ER{{Email Review<br/>approval 1}}
+  ER -- approve --> EX[Extract<br/>xlsx csv pdf json xml body]
+  ER -- reject --> IRR[/Irrelevant, nothing extracted/]
   EX --> GUARD[Prompt-injection guard]
   GUARD --> CL[Classify dataset<br/>rules, then LLM]
   CL --> MAP[Map columns<br/>saved/fuzzy, then LLM]
   MAP --> STG[(Staging tables)]
   STG --> VAL[Validate<br/>types, constraints, FKs, duplicates]
-  VAL --> HR{{Human review<br/>versioned approval}}
+  VAL --> HR{{Data Review<br/>approval 2, versioned}}
   HR -- approve --> LOAD[Transactional load<br/>+ lineage]
   LOAD --> DB[(SQL Server)]
-  DB --> DIA[Dashboard Intelligence Agent<br/>KPIs + visuals]
-  DIA --> PBIP[Power BI project generator<br/>TMDL + DAX + PBIR]
-  PBIP --> OUT[/.pbip opens in<br/>Power BI Desktop/]
-  DIA --> ST[Streamlit fallback]
+  DB --> PROF[Profile tables<br/>deterministic]
+  PROF --> DIA[Report designer<br/>rules, or LLM choosing from candidates]
+  DIA --> CHK[Spec check + layout]
+  CHK --> PBIP[Power BI project writer<br/>TMDL + DAX + PBIR]
+  PBIP --> VER[Offline verification]
+  VER --> OUT[/.pbip opens in<br/>Power BI Desktop/]
+  CHK --> ST[Streamlit fallback]
 
   classDef done fill:#d4edda,stroke:#28a745,color:#000;
-  class MB,IDEM,EX,GUARD,CL,MAP,STG,VAL,HR,PBIP,OUT,DB done;
+  class W,EC,ER,IRR,MB,IDEM,EX,GUARD,CL,MAP,STG,VAL,HR,LOAD,DB,PROF,DIA,CHK,PBIP,VER,OUT,ST done;
 ```
 
-<sub>Green: implemented today (human review currently through the command line; the web UI is planned). Everything else is planned.</sub>
+<sub>Everything shown is implemented. More detail, including where the LLM is used and how each safety rule is enforced: [docs/architecture.md](docs/architecture.md).</sub>
 
 ### Design principles
 
-- **Human in the loop by construction.** The approval gate is enforced in the LangGraph workflow (`interrupt`, a named reviewer, the current version and its content hash) and in the database (an approved batch must record its approver, version and hash). The planned loader will re-check both before writing.
+- **Human in the loop by construction.** The approval gate is enforced in the LangGraph workflow (`interrupt`, a named reviewer, the current version and its content hash) and in the database (an approved batch must record its approver, version and hash). The loader re-checks status, reviewer, version and content hash inside the load transaction.
 - **Untrusted input stays data.** Email and attachment text never enters system prompts. LLM nodes have no tools and return structured output limited to known table and column names.
-- **No invented values.** Missing required values stay as validation errors. Automatic fixes are allowed only when code can verify them: a reformat of the same value, or a single exact match in a reference table.
+- **No invented values.** Missing required values stay as validation errors. Automatic fixes are allowed only when code can verify them: a reformat of the same value, or a single exact match in a reference table. Values read from free text must appear verbatim in the email. Other corrections are only suggestions, which a reviewer must accept.
 - **Idempotent and traceable.** Attachment hashing, a load ledger, all-or-nothing transactions, and row-level lineage from every loaded row back to its email.
 - **Model-independent.** All LLM access goes through one factory configured in YAML. Swapping Ollama for an enterprise-approved cloud model is a config change, not a code change.
 
@@ -120,15 +127,28 @@ On the synthetic mailbox, extraction produced exactly the labelled table for 121
 - The only automatic fixes are ones code can verify (letter case of an allowed value, a single exact lookup match), and each is recorded. Anything else becomes an error or warning for the reviewer, with a suggestion where one exists.
 - On the synthetic mailbox, with the correct column mapping, it found **103 of 103** planted errors with no false alarms and rejected none of the 1,990 clean rows.
 
+### ✅ Email classification, Email Review and the watch loop
+
+Two human approvals: **Email Review** decides which emails may be processed at all; **Data Review** (below) decides which rows are loaded.
+- **Classification** (`mailgate/triage.py`) uses only the sender, subject, date, the first 600 characters of the body and the attachment names, types and sizes. Attachments are not opened before approval.
+  - Rules first: a data attachment or rows of values in the body, together with a word from a target table name (sale, vehicle, region …), is **Relevant**; no attachment, no rows of values and no business words is **Irrelevant**.
+  - Anything else goes to the local model (role `email_classifier` in `config/models.yaml`), which answers Relevant, Irrelevant or Uncertain with a short reason. The email text is passed as fenced, untrusted data.
+  - If the model fails or gives an invalid answer, the email is **Uncertain**. The label only sorts the list; it never approves anything.
+- **Email Review** in the review site: Relevant and Uncertain emails first and pre-selected, Irrelevant ones in their own collapsed group so they can still be processed. Approve or reject one email or many at once. An email flagged by the injection guard is never approved in bulk; it must be opened and the warning acknowledged.
+- **Watch loop**: `python -m mailgate.agent watch --every 60` checks the mailbox every 60 seconds, skips emails it has already seen, prints one line per cycle, carries on after a failed cycle (waiting longer, up to 5 times the interval), and stops cleanly on Ctrl+C after the current email. Emails waiting for review do not block it.
+- **Gmail**: by default MailGate reads only emails carrying the `MailGate/Inbox` label (a Gmail filter decides which). `MAILGATE_GMAIL_SOURCE=inbox` reads every inbox email instead, for a dedicated reporting mailbox only, and is refused unless `MAILGATE_GMAIL_INBOX_AUTHORIZED=true`.
+- Turned off with `MAILGATE_EMAIL_REVIEW=false` (emails then go straight to extraction, as before). `MAILGATE_EMAIL_CLASSIFIER=rules` uses the rules without the model.
+- Beginner guide: [docs/EMAIL_CLASSIFICATION_AND_APPROVAL.md](docs/EMAIL_CLASSIFICATION_AND_APPROVAL.md).
+
 ### ✅ LangGraph agent with human approval
 
-`mailgate/agent/` runs one graph thread per email: ingest → analyse (extract, guard, plan) → stage and validate → **pause for review** → decide → finish.
+`mailgate/agent/` runs one graph thread per email: ingest → classify → **pause for Email Review** → analyse (extract, guard, plan) → stage and validate → **pause for Data Review** → decide → finish.
 - **Persistent state:** checkpoints in SQLite, so a paused review survives a restart.
 - **Approval rules:** a named reviewer (never the agent), the current version and the exact content hash the reviewer saw. Messages flagged by the injection guard need an explicit acknowledgement.
 - **Tool permissions and audit:** every tool call goes through a registry that enforces `config/permissions.yaml` and writes an audit entry, including denied calls.
 - **Errors:** transient database errors are retried at most 3 times with backoff; a message that still fails is marked FAILED and can be retried without repeating finished steps.
 - **Learning from review:** a mapping confirmed by a reviewer is saved per sender and header set and reused.
-- Command line: `python -m mailgate.agent run | pending | show | approve | reject | dismiss | retry`.
+- Command line: `python -m mailgate.agent run | watch | pending | show | approve-email | reject-email | approve | reject | dismiss | retry`.
 
 ### ✅ Local LLM for classification and column mapping
 
@@ -146,9 +166,76 @@ Measured on the synthetic mailbox (123 extracted tables):
 
 The model was asked 65 times (all answers valid, median 5.7 s each). These numbers come from the project's own synthetic data, which the rules were developed against, so they show the pieces work together rather than real-world accuracy. Details and remaining misses are in [docs/progress.md](docs/progress.md).
 
+### ✅ Free-text extraction and correction suggestions
+
+- **Free text** (`mailgate/extract/freetext.py`): rows written as sentences in an email body or PDF. A cheap deterministic check comes first, so ordinary emails never reach the model. The local model picks the table (or "none") and copies values into a per-column form. Code keeps a value only if it appears in the source as a **whole value** (so "0" inside "2026" does not count), and keeps the source's own spelling. A value that is not found is dropped and becomes a missing-value error, so the model can never add data. The result then goes through the same matching, staging, validation and review as any spreadsheet.
+- **Suggestions** (`mailgate/validate/suggest.py`): built only from closed candidate lists (allowed values, the closest names in a referenced table, the two readings of an ambiguous date). A suggestion is offered only if rules pick it (the one candidate that passes, the column's date convention, or a close spelling) and the row passes validation with it. Suggestions are never applied automatically: accepting one is a recorded reviewer edit. An optional LLM fixer exists, but is **off by default** because it chose wrong too often (see below).
+
+Measured on the synthetic mailbox (`qwen3.5:4b`, local):
+
+| Measure | Result |
+|---|---|
+| Free-text rows extracted (4 prose emails) | 13 of 13 rows, 104 of 104 values correct, 0 dropped |
+| Irrelevant emails that reached the model | 0 of 15 (the deterministic check stopped them) |
+| Model calls | 8, all valid, median 38 s each (4 GB GPU) |
+| Suggestions, rules only (103 planted errors) | 5 offered, 5 correct, 0 wrong |
+| Suggestions, LLM fixer (earlier run, before the current rules) | 15 offered, 9 correct, 6 wrong, so it is off by default |
+
+The four prose emails come from one template, so this shows the checks work, not that free-text reading is accurate on real emails. Most planted errors (missing values, unknown dealers, duplicates) have no checkable correction, so no suggestion is offered for them and the reviewer decides.
+
+### ✅ Review web UI
+
+`python -m mailgate.review` starts a local web UI (FastAPI + Jinja2) at `http://127.0.0.1:8000/`:
+- two sections: **Email Review** (emails waiting for the first approval, with classification and reason, approve or reject one or many) and **Data Review** (staged batches waiting for the second approval)
+- a page per email with the mapping (uncertain columns flagged), every row with a problem, the issues per cell, suggestion and candidate buttons, cell edits, exclude/include, remapping, approve and reject
+- every action calls the same agent actions as the CLI, so the same rules apply: a named reviewer, the current version, the exact content hash, permissions and audit. An edit or remap creates a new version; a form shown for an older version cannot approve it.
+- **Security:** binds to 127.0.0.1 and accepts only local Host names, CSRF token on every form, SameSite cookies, all email content escaped, no JavaScript, and a Content Security Policy that forbids scripts, frames and outside resources. The reviewer name is an attribution, not authentication; a shared deployment needs SSO in front.
+- The plan named HTMX; plain server-rendered forms were used instead, so the page needs no JavaScript or CDN.
+
+### ✅ Transactional loader with lineage
+
+`mailgate/load/loader.py` is the only code that writes the production tables:
+- one transaction per batch, with the batch row locked; parents are loaded before children
+- re-checks the approval (status, reviewer, version, and that the staged content still hashes to the approved hash) and **re-validates against the current database**. A row that became invalid since approval stops the load and marks the batch FAILED with the reason.
+- skips error rows and rows the reviewer excluded; rows already in the database count as unchanged; empty values are left out so database defaults apply
+- writes `_mg_batch_id` and `_mg_source_row` on every row, a `mg.lineage` entry per row (email, attachment hash, staging row, approval version, fixes, reviewer edits, transforms) and a `mg.load_ledger` entry per batch and version. A replay returns "already loaded" and changes nothing.
+- Tested on SQL Server: approved batches loaded into `dbo`, row counts equal lineage and ledger counts, the replay changes nothing, and the test removes everything it added. In memory, every one of the 14,558 loaded values from the whole synthetic mailbox equals the ground truth.
+
+### ✅ Report generation agent (Dashboard Intelligence)
+
+`mailgate/report/` runs after every load that inserted new rows (or on demand with `python -m mailgate.report generate`). It is a LangGraph graph, **profile → design → check → write → verify → record**:
+- **Profile (deterministic):** reads the loaded tables and gives each column a role (key, foreign key, date, measure, attribute, dimension, label, identifier); finds fact tables and target tables (names or columns saying target, budget, plan, goal or quota). Nothing names the automotive tables, so a different schema works too.
+- **Candidates (deterministic):** every measure and chart that fits the data: counts, totals, averages, previous year and YoY %, rates, attainment against targets, a monthly trend, top-N bars, columns, donuts, tables, and one slicer.
+- **Design:** the rules designer picks a complete report on its own. The LLM designer may only choose candidate IDs from table names, column roles and counts (never row values or email text); an unusable answer falls back to the rules.
+- **Check and layout (deterministic):** every measure and visual must resolve to real fields of the right kind; too many categories, a trend without the date axis, or missing KPIs are dropped or refused. Positions on a 1280 × 720 page are computed by code.
+- **Write and verify:** the same writers as the Desktop-verified PoC produce the semantic model (tables, relationships from foreign keys, a Date table, DAX from a template catalog) and the report pages, then the offline checks run (Microsoft's JSON schemas, TMDL structure, field and DAX references).
+- **Record:** one report per dataset version (a hash of every row) and designer, in `mg.report_artifact`; re-running on unchanged data does nothing. The review UI shows the latest report's path.
+- The LLM never writes DAX or positions; it picks templates and visuals, and code writes the rest.
+
+Measured by `python -m mailgate.bench.report_eval` on three schemas (automotive, automotive without targets, a small retail schema):
+
+| Designer | Projects verified | Unresolved references | Headline KPIs found | Time per report |
+|---|---|---|---|---|
+| Rules | 3/3 | 0 | 5/5, 5/5, 5/5 | 0.7–1.7 s |
+| `qwen3.5:4b` choosing from candidates | 3/3 | 0 | 4/5, 4/5, 5/5 | 13–19 s |
+
+The KPI reference lists were written by the project, not an industry standard.
+
+### ✅ Streamlit fallback
+
+`python -m streamlit run mailgate\dashboards\app.py` shows the newest report spec in the browser, for when Power BI Desktop or a Power BI license is not available: one tab per page, the slicer, KPI cards and charts. Values come from the same measure catalog as the DAX; filters follow foreign keys like Power BI relationships. Streamlit listens on 127.0.0.1 only, with usage statistics off (`.streamlit/config.toml`).
+
+### ✅ Benchmarks and evaluation report
+
+`docs/evaluation_report.md` is written by `python -m mailgate.bench.report_md` from the benchmark results; nothing in it is typed by hand. The end-to-end benchmark runs all 150 synthetic emails through the real agent with an eval-only reviewer that approves everything as shown (the worst case for data quality). See [End-to-end results](#end-to-end-results).
+
+### ✅ Reproducible demo
+
+`.\scripts\demo.ps1` runs the whole flow in its own database (`MailGateDemo`), so your own data is not touched: seed, migrate, ingest, stop for review (or approve under the name you give), then generate the report. Steps and cleanup: [docs/demo.md](docs/demo.md).
+
 ### ✅ Tests
 
-124 automated tests:
+240 automated tests:
 - Power BI generation, verification and deliberate-breakage cases
 - mailbox determinism and label consistency
 - idempotent ingestion
@@ -160,8 +247,35 @@ The model was asked 65 times (all answers valid, median 5.7 s each). These numbe
 - validation rules and the planted-error benchmark
 - the agent graph: review pause and resume, approval rules, restarts, bounded retries, permissions, saved mappings
 - the LLM layer and matcher with a fake model (fencing, rejected answers, unreachable model)
+- free-text extraction (verbatim and whole-value checks) and correction suggestions
+- reviewer actions: edits, exclusions, accepted suggestions, remaps, stale-version refusal
+- the loader: load once with lineage, replay, refusal of unapproved, changed or outdated batches, ground-truth equality
+- the review web UI: security headers, Host check, CSRF, escaping, and fix → approve → load through the UI
+- the report agent: profile roles, dataset version, rules and LLM designers (limited to candidates, with fallback), DAX text and Python values, the spec check, layout without overlaps, verified and byte-identical projects, one report per dataset version, a report after an approved load, two other schemas
+- the Streamlit fallback (values, filters through relationships, every page renders) and the evaluation report writer (claims only what was measured)
+- the demo's bulk approval (possible injections rejected) and its database guard
+- email classification (rules over the labelled mailbox, model verdicts, Uncertain on model failure), the Email Review gate (nothing extracted before approval, approve, reject, restart, injection acknowledgement, gate turned off), the watch loop (new and known mail, a failing cycle, clean stop), the Gmail label and inbox modes with a fake Gmail service, and the Email Review pages
 
-The 6 SQL Server tests and the 1 live Ollama test skip automatically when those services are not reachable. The SQL Server tests clean up after themselves.
+The SQL Server tests and the live Ollama test skip automatically when those services are not reachable, and the SQL Server tests clean up after themselves. All 209 tests of the 20-day MVP passed in a clean copy (only the files git publishes, a new virtual environment, `pip install -e ".[dev,dashboard]"`) with SQL Server and Ollama running; all 240, including the email review tests, pass in the working copy.
+
+## End-to-end results
+
+All 150 synthetic emails through the real agent (`python -m mailgate.bench.e2e`), in memory, with an eval-only reviewer that approves every batch exactly as shown (the worst case for data quality). Full results and the other benchmarks: [docs/evaluation_report.md](docs/evaluation_report.md).
+
+| | Rules only | Rules + local `qwen3.5:4b` |
+|---|---|---|
+| Table classification | 120/121 | 125/125 |
+| Data emails treated as irrelevant | 4 | 0 |
+| Column mapping exactly right | 87/121 | 110/121 |
+| Reviews needing attention (intervention rate) | 61.5% | 60.3% |
+| Rows loaded / held back as errors | 1,623 / 470 | 1,895 / 211 |
+| Loaded values wrong | 0 of 11,619 | 76 of 13,852, all in batches flagged for the reviewer |
+| Time per email, p50 / p95 | 0.13 s / 0.45 s | 0.29 s / 7.7 s |
+| Report after the last load | verified | verified |
+
+- The local model reads the prose emails and fills more columns, so fewer rows are held back. It also mapped a price column and a discount column crosswise in sales data. Those columns were flagged as uncertain on the review page, but an approval that ignores the flag still loads them. A value-range plausibility check is the planned safeguard.
+- **Manual versus automated time is not measured yet.** It needs real stopwatch timings in `docs/manual_baseline.csv`. No estimate is given.
+- Synthetic data, and the rules were developed on it: these numbers show the pieces work together, not real-world accuracy.
 
 ## Quick start
 
@@ -171,7 +285,7 @@ Requirements: Windows, Python 3.12+, SQL Server 2022 (Express or Developer, free
 git clone <repo-url> MailGate
 cd MailGate
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m pip install -e ".[dev,dashboard]"
 
 # 1. Create and seed the database (Windows authentication)
 .\.venv\Scripts\python.exe scripts\seed_automotive.py --server "localhost\SQLEXPRESS"
@@ -186,23 +300,43 @@ copy .env.example .env          # adjust MAILGATE_SQL_SERVER if needed
 # 4. Generate and verify the Power BI projects
 .\.venv\Scripts\python.exe -m poc.generate_poc --step all --check-determinism --server "localhost\SQLEXPRESS"
 
-# 5. Run the agent over the mailbox; data emails pause for review
+# 5. Run the agent over the mailbox once (or keep watching it); new emails wait in Email Review
 .\.venv\Scripts\python.exe -m mailgate.agent run
-.\.venv\Scripts\python.exe -m mailgate.agent pending
-.\.venv\Scripts\python.exe -m mailgate.agent show <thread>
+.\.venv\Scripts\python.exe -m mailgate.agent watch --every 60      # Ctrl+C to stop
+
+# 6. Review in the browser (http://127.0.0.1:8000/): Email Review first, then Data Review ...
+.\.venv\Scripts\python.exe -m mailgate.review
+#    ... or from the command line
+.\.venv\Scripts\python.exe -m mailgate.agent pending --stage email
+.\.venv\Scripts\python.exe -m mailgate.agent approve-email <thread> --reviewer "your name"
+.\.venv\Scripts\python.exe -m mailgate.agent pending --stage data
 .\.venv\Scripts\python.exe -m mailgate.agent approve <thread> --reviewer "your name"
 
-# 6. Measure validation and mapping on the labelled mailbox
+#    After an approval loads rows, a new Power BI project is written to output\reports\ ...
+.\.venv\Scripts\python.exe -m mailgate.report latest
+#    ... or generated on demand, and shown in the browser with Streamlit
+.\.venv\Scripts\python.exe -m mailgate.report generate --designer rules
+.\.venv\Scripts\python.exe -m streamlit run mailgate\dashboards\app.py
+
+# 7. Benchmarks and the evaluation report
 .\.venv\Scripts\python.exe -m mailgate.bench.validation_eval
 .\.venv\Scripts\python.exe -m mailgate.bench.mapping_eval --planner llm
+.\.venv\Scripts\python.exe -m mailgate.bench.freetext_eval
+.\.venv\Scripts\python.exe -m mailgate.bench.fix_eval --fixer rules
+.\.venv\Scripts\python.exe -m mailgate.bench.report_eval
+.\.venv\Scripts\python.exe -m mailgate.bench.e2e --planner llm
+.\.venv\Scripts\python.exe -m mailgate.bench.email_eval --classifier llm
+.\.venv\Scripts\python.exe -m mailgate.bench.report_md      # writes docs\evaluation_report.md
 
-# 7. Run the tests
+# 8. Run the tests
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-Approval stops at the staging tables for now: loading approved batches into the production tables is the next milestone.
+Or run everything in a separate demo database with one script: `.\scripts\demo.ps1` (see [docs/demo.md](docs/demo.md)).
 
-Then open `output\poc\B\MailGate_POC_B.pbip` in Power BI Desktop, sign in to SQL Server with Windows credentials when prompted, and click **Refresh**. The generated files contain no data and no credentials; Desktop loads the data from your SQL Server on refresh.
+Approving a batch **loads its rows into the `dbo` tables**. To experiment without changing your seeded data, point `MAILGATE_SQL_DATABASE` at a copy.
+
+Then open a generated `MailGate_Report.pbip` (or the PoC, `output\poc\B\MailGate_POC_B.pbip`) in Power BI Desktop, sign in to SQL Server with Windows credentials when prompted, and click **Refresh**. The generated files contain no data and no credentials; Desktop loads the data from your SQL Server on refresh.
 
 Re-download the vendored schemas (optional): `python scripts/fetch_pbir_schemas.py`.
 
@@ -221,8 +355,13 @@ mailgate/
   validate/            Validation engine and reference data
   mapping/             Table classification and column mapping (rules first, LLM for gaps)
   llm/                 Model factory, structured calls, call log
+  extract/freetext.py  Free-text rows via the local LLM, kept only if verbatim in the source
   agent/               LangGraph graph, tools and permissions, audit, stores, runner, CLI
-  bench/               Ground-truth helpers and benchmarks
+  load/                Transactional loader: approval re-check, ledger, lineage
+  review/              Local review web UI (FastAPI + Jinja2, no JavaScript)
+  report/              Report generation agent: profile, candidates, designers, check, layout, DAX, build, graph
+  dashboards/          Streamlit fallback rendering the same report spec
+  bench/               Ground-truth helpers, benchmarks, evaluation report writer
   synthetic/           Reference data and synthetic mailbox generator (+ ground truth)
   powerbi/             Power BI project generator and verifier
     model.py           Format-independent model/report description
@@ -233,16 +372,17 @@ mailgate/
 migrations/            Alembic migrations for the mg (control) and stg (staging) schemas
 poc/                   Proof-of-concept specs (Step A and B) and CLI
 sql/                   Target SQL Server schema
-scripts/               Database seeding, schema vendoring
+scripts/               Database seeding, schema vendoring, demo.ps1
 config/                models.yaml (which model does which job), permissions.yaml (tool rules), theme.json
 vendor/fabric-schemas/ Microsoft's published JSON schemas (unmodified)
 tests/                 Automated tests
-docs/                  PoC findings, progress log
+docs/                  Architecture, demo, evaluation report, PoC findings, progress log, plain-language guides
+.streamlit/            Streamlit settings (local address only, no usage statistics)
 ```
 
 ## Roadmap
 
-Planned 20-day MVP. Planned days 1–10 are complete; [docs/progress.md](docs/progress.md) tracks actual progress by date.
+Planned 20-day MVP. All planned days are complete; [docs/progress.md](docs/progress.md) tracks actual progress by date.
 
 | Days | Milestone | Status |
 |---|---|---|
@@ -253,22 +393,23 @@ Planned 20-day MVP. Planned days 1–10 are complete; [docs/progress.md](docs/pr
 | 8 | Validation engine | ✅ Done |
 | 9 | LangGraph ingestion graph: checkpointing, human-approval `interrupt`, bounded retries, audit log, tool permissions | ✅ Done |
 | 10 | Local LLM nodes on Ollama: classification and column mapping | ✅ Done |
-| 11 | Local LLM nodes: free-text extraction, constrained correction suggestions | ⏳ Next |
-| 12–13 | Review dashboard with versioned approvals; transactional loader with lineage. **Ingestion MVP** | ⏳ |
-| 14–16 | Report Generation Agent: dataset profiler, DAX template catalog, rule-based + LLM report designer, layout engine. **Full MVP: email → approved load → new `.pbip`** | ⏳ |
-| 17 | Streamlit fallback renderer from the same report spec | ⏳ |
-| 18 | Benchmarking: manual vs automated time, classification / mapping / validation accuracy, human intervention rate, end-to-end latency | ⏳ |
-| 19–20 | Evaluation report, demo workflow, documentation polish | ⏳ |
+| 11 | Local LLM nodes: free-text extraction, constrained correction suggestions | ✅ Done (LLM fixer off by default) |
+| 12–13 | Review dashboard with versioned approvals; transactional loader with lineage. **Ingestion MVP** | ✅ Done |
+| 14–16 | Report Generation Agent: dataset profiler, DAX template catalog, rule-based + LLM report designer, layout engine. **Full MVP: email → approved load → new `.pbip`** | ✅ Done (generated reports verified offline; not yet opened in Desktop) |
+| 17 | Streamlit fallback renderer from the same report spec | ✅ Done (optional live DAX check against Desktop not built) |
+| 18 | Benchmarking: classification / mapping / validation accuracy, human intervention rate, end-to-end latency | ✅ Done (manual-time baseline not measured yet) |
+| 19–20 | Evaluation report, architecture, demo workflow, clean-copy reproduction | ✅ Done |
+| After MVP | Email classification (rules, then local LLM), Email Review before extraction, watch loop, Gmail inbox mode for a dedicated mailbox | ✅ Done (Gmail still not run against a real account) |
 
-**After the MVP (optional):** publishing to the Power BI service (needs a license), OCR for scanned PDFs, SSO for the review UI, an optional cloud LLM designer (OpenAI or Claude) behind the same model-independent interface.
+**Next (optional):** a first run against a real Gmail account, opening the generated reports in Power BI Desktop and recording screenshots, a manual stopwatch baseline (`docs/manual_baseline.csv`), held-out emails from real senders, a value-range plausibility check for model-filled columns, a live DAX check against Desktop, publishing to the Power BI service (needs a license), OCR for scanned PDFs, SSO for the review UI, a separate SQL login for the loader, automatic re-review when the database changed after approval, an optional cloud LLM designer (OpenAI or Claude) behind the same model-independent interface.
 
-Component measurements on synthetic data are above and in the progress log. The end-to-end benchmark (manual vs automated time, intervention rate, latency) will be published in `docs/evaluation_report.md` once the pipeline is complete.
+All measurements are on synthetic data; see [docs/evaluation_report.md](docs/evaluation_report.md) and [docs/progress.md](docs/progress.md).
 
 ## Tech stack
 
-**Implemented:** Python · LangGraph (SQLite checkpoints) · Ollama (local LLM) · LangChain model interface · SQL Server 2022 · SQLAlchemy / Alembic · pyodbc · Pydantic / pydantic-settings · PyYAML · openpyxl · pdfplumber · defusedxml · Faker · reportlab (synthetic PDFs) · jsonschema / referencing · pytest · Power BI Desktop (PBIP, TMDL, PBIR, DAX) · Gmail API client (optional extra, not yet run live)
+**Implemented:** Python · LangGraph (SQLite checkpoints) · Ollama (local LLM) · LangChain model interface · SQL Server 2022 · SQLAlchemy / Alembic · pyodbc · Pydantic / pydantic-settings · PyYAML · openpyxl · pdfplumber · defusedxml · Faker · reportlab (synthetic PDFs) · jsonschema / referencing · pytest · FastAPI / Jinja2 / Uvicorn (review UI) · Streamlit (fallback dashboards, optional extra) · Power BI Desktop (PBIP, TMDL, PBIR, DAX) · Gmail API client (optional extra, not yet run live)
 
-**Planned:** FastAPI + HTMX · Streamlit + Plotly
+The plan named Plotly for the fallback; Streamlit's built-in Vega-Lite charts were enough, so Plotly is not used.
 
 ## License
 

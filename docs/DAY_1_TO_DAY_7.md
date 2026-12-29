@@ -2,7 +2,7 @@
 
 This guide explains every file built so far: what it does, how it works step by step, why it was built that way, and how it connects to the other files.
 
-It covers **plan days 1 to 7** of the 20-day plan, and describes the project as it was at the end of day 7. Days 8 to 10 (the validation engine, the LangGraph agent and the local LLM) have been built since; they are described in [progress.md](progress.md) and the [README](../README.md).
+It covers **plan days 1 to 7** of the 20-day plan, and describes the project as it was at the end of day 7. Days 8 to 13 (validation, the LangGraph agent, the local LLM, free text, the review website and the loader) have been built since; they are explained the same way in [DAY_8_TO_DAY_13.md](DAY_8_TO_DAY_13.md).
 
 - Days 1–3 (the Power BI test) were built on **24 December 2026**.
 - Days 4–7 (the mail side) were built on **26 December 2026**.
