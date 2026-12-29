@@ -1,0 +1,193 @@
+{% extends "base.html" %}
+{% block title %}{{ (payload.subject if payload else "Email") }} · MailGate review{% endblock %}
+{% macro hidden(b) -%}
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="batch_id" value="{{ b.batch_id }}">
+<input type="hidden" name="version" value="{{ b.version }}">
+{% if payload.guard.suspected %}<input type="hidden" name="ack" value="true">{% endif %}
+{%- endmacro %}
+{% block main %}
+<p><a href="/">&larr; all pending</a></p>
+{% if not payload %}
+  <h1>Not waiting for review</h1>
+  <p>Status: <b>{{ summary.status }}</b></p>
+  <table class="list"><thead><tr><th>Table</th><th>Status</th><th>Version</th><th>Loaded</th><th>Error</th></tr></thead><tbody>
+  {% for b in summary.batches %}
+    <tr><td>{{ b.table }}</td><td>{{ b.status }}</td><td>{{ b.version }}</td>
+        <td>{% if b.load %}{{ b.load.inserted }} inserted, {{ b.load.unchanged }} unchanged{% endif %}</td><td>{{ b.error or "" }}</td></tr>
+  {% endfor %}
+  </tbody></table>
+{% elif payload.stage == "email" %}
+  <h1>{{ payload.subject or "(no subject)" }}</h1>
+  <p class="muted">Email Review: approve this email before anything is extracted from it.</p>
+  <table class="list facts"><tbody>
+    <tr><th>From</th><td>{{ payload.sender }}</td></tr>
+    <tr><th>Date</th><td>{{ payload.date or "unknown" }}</td></tr>
+    <tr><th>Classification</th><td><span class="tag {{ {'Relevant': 'ok', 'Uncertain': 'warnt', 'Irrelevant': 'bad'}.get(payload.label, '') }}">{{ payload.label }}</span>
+        {{ payload.reason }} <span class="muted small">({{ payload.by }})</span></td></tr>
+    <tr><th>Attachments</th><td>{% for a in payload.attachments %}{{ a.name }} <span class="muted small">({{ a.type }}, {{ a.size }} bytes)</span><br>{% else %}<span class="muted">none</span>{% endfor %}</td></tr>
+  </tbody></table>
+  <h2>Preview</h2>
+  <pre class="preview">{{ payload.preview or "(empty body)" }}</pre>
+  {% if payload.guard.suspected %}
+  <section class="alert">
+    <h2>Possible prompt injection</h2>
+    <p>The subject or body contains text that looks like instructions to an AI. It is treated as data only.
+       Approving confirms you have seen this warning; the attachments are checked again after approval.</p>
+    <ul>{% for f in payload.guard.findings %}<li>{{ f.location }}: {{ f.pattern }}</li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+  <div class="decide">
+    <form method="post" action="/t/{{ t }}/email">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="action" value="approve">
+      {% if payload.guard.suspected %}<input type="hidden" name="ack" value="true">{% endif %}
+      <button class="approve" {% if not reviewer %}disabled{% endif %}>Approve for processing</button>
+    </form>
+    <form method="post" action="/t/{{ t }}/email">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="action" value="reject">
+      <input name="comment" maxlength="500" placeholder="reason (optional)">
+      <button class="reject" {% if not reviewer %}disabled{% endif %}>Reject</button>
+    </form>
+  </div>
+{% else %}
+  <h1>{{ payload.subject or "(no subject)" }}</h1>
+  <p class="muted">From {{ payload.sender }}</p>
+
+  {% if payload.guard.suspected %}
+  <section class="alert">
+    <h2>Possible prompt injection</h2>
+    <p>This email contains text that looks like instructions to an AI. It was treated as data only and no instruction in it was followed.
+       Check the rows below carefully. Any decision you make on this page also confirms you have seen this warning.</p>
+    <ul>{% for f in payload.guard.findings %}<li>{{ f.location }}: {{ f.pattern }}</li>{% endfor %}</ul>
+    {% if not payload.batches %}
+    <form method="post" action="/t/{{ t }}/dismiss">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button>Close this security review</button>
+    </form>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  {% for b in batches %}
+  <section class="batch">
+    <h2>{{ b.target_table }} <span class="muted">from {{ b.source_ref }}, version {{ b.version }}</span></h2>
+    <p class="counts">
+      <span class="tag ok">{{ b.counts.VALID or 0 }} valid</span>
+      <span class="tag warnt">{{ b.counts.WARNING or 0 }} warnings</span>
+      <span class="tag bad">{{ b.counts.ERROR or 0 }} errors</span>
+      <span class="tag">{{ b.counts.EXCLUDED or 0 }} excluded</span>
+      <span class="tag">{{ b.counts.suggestions or 0 }} suggestions</span>
+      &middot; mapping by <b>{{ b.origin }}</b>{% if b.confidence is not none %} ({{ "%.0f"|format(b.confidence * 100) }}%){% endif %}
+    </p>
+    {% for p in b.mapping_problems or [] %}<p class="warn">Mapping problem: {{ p }}</p>{% endfor %}
+    {% for i in b.batch_issues or [] %}<p class="warn">{{ i.type }}: {{ i.detail }}</p>{% endfor %}
+
+    <div class="decide">
+      <form method="post" action="/t/{{ t }}/decide">
+        {{ hidden(b) }}
+        <input type="hidden" name="content_hash" value="{{ b.content_hash }}">
+        <input type="hidden" name="action" value="approve">
+        <button class="approve" {% if not reviewer %}disabled{% endif %}>Approve version {{ b.version }} ({{ b.loadable }} rows will load)</button>
+      </form>
+      <form method="post" action="/t/{{ t }}/decide">
+        {{ hidden(b) }}
+        <input type="hidden" name="action" value="reject">
+        <input name="comment" placeholder="reason (optional)" maxlength="500">
+        <button class="reject" {% if not reviewer %}disabled{% endif %}>Reject</button>
+      </form>
+    </div>
+    <p class="muted small">Error rows are never loaded. Fix them below, exclude them, or approve to load only the valid rows.</p>
+
+    <div class="scroll">
+    <table class="rows">
+      <thead><tr><th>#</th><th>Status</th>{% for c in b.columns %}<th>{{ c }}{% if c in (b.uncertain_columns or []) %} <span class="tag warnt" title="mapping not certain">?</span>{% endif %}<br><span class="muted small">{{ b.by_target[c].source }}{% if b.by_target[c].how == "lookup" %} &rarr; {{ b.by_target[c].lookup_table }}.{{ b.by_target[c].lookup_column }}{% endif %}</span></th>{% endfor %}<th></th></tr></thead>
+      <tbody>
+      {% for r in b.rows %}
+        <tr class="st-{{ r.status|lower }}">
+          <td>{{ r.source_row if r.source_row is not none else r.n }}</td>
+          <td>{{ r.status }}</td>
+          {% for c in b.columns %}
+            {% set iss = r.issues.get(c, []) %}
+            <td class="{% if iss %}has-issue{% endif %}">
+              <span class="val">{{ r["values"][c] if r["values"][c] is not none else "" }}</span>
+              {% for i in iss %}
+                <div class="issue sev-{{ i.severity|lower }}">{{ i.type }}: {{ i.detail }}</div>
+                {% if i.suggestion is defined and i.suggestion is not none %}
+                <form method="post" action="/t/{{ t }}/edit" class="inline">
+                  {{ hidden(b) }}<input type="hidden" name="row" value="{{ r.n }}"><input type="hidden" name="column" value="{{ c }}">
+                  <input type="hidden" name="value" value="{{ i.suggestion }}"><input type="hidden" name="suggestion_origin" value="{{ i.suggestion_origin or 'rules' }}">
+                  <button class="suggest" title="{{ i.suggestion_why or '' }}">Use &ldquo;{{ i.suggestion }}&rdquo;</button>
+                </form>
+                {% endif %}
+                {% if i.candidates is defined and i.candidates %}
+                <div class="cands">{% for cand in i.candidates if cand != i.suggestion %}
+                  <form method="post" action="/t/{{ t }}/edit" class="inline">
+                    {{ hidden(b) }}<input type="hidden" name="row" value="{{ r.n }}"><input type="hidden" name="column" value="{{ c }}">
+                    <input type="hidden" name="value" value="{{ cand }}"><button class="cand">{{ cand }}</button>
+                  </form>{% endfor %}
+                </div>
+                {% endif %}
+              {% endfor %}
+              {% if iss %}
+              <form method="post" action="/t/{{ t }}/edit" class="inline">
+                {{ hidden(b) }}<input type="hidden" name="row" value="{{ r.n }}"><input type="hidden" name="column" value="{{ c }}">
+                <input name="value" size="10" placeholder="new value" aria-label="new value for {{ c }}"><button>Set</button>
+              </form>
+              {% endif %}
+            </td>
+          {% endfor %}
+          <td>
+            {% for i in r.issues.get("_row", []) %}<div class="issue sev-{{ i.severity|lower }}">{{ i.type }}: {{ i.detail }}</div>{% endfor %}
+            <form method="post" action="/t/{{ t }}/exclude" class="inline">
+              {{ hidden(b) }}<input type="hidden" name="row" value="{{ r.n }}">
+              {% if r.status == "EXCLUDED" %}<input type="hidden" name="mode" value="include"><button>Include</button>
+              {% else %}<input type="hidden" name="mode" value="exclude"><button>Exclude</button>{% endif %}
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% if b.hidden %}<p class="muted small">{{ b.hidden }} more valid rows are not shown.</p>{% endif %}
+    {% if b.edits %}<p class="small">Your edits in this version: {% for e in b.edits %}row {{ e.row }} {{ e.column }} = &ldquo;{{ e.value }}&rdquo;{% if not loop.last %}; {% endif %}{% endfor %}</p>{% endif %}
+
+    <details class="remap">
+      <summary>Change the column mapping</summary>
+      <p class="small muted">Changing the mapping re-stages the file as a new version. Cell edits made so far are dropped.</p>
+      <form method="post" action="/t/{{ t }}/remap">
+        {{ hidden(b) }}
+        <table class="list">
+          <thead><tr><th>Target column</th><th>Source column</th><th>How</th></tr></thead>
+          <tbody>
+          {% for m in b.remap %}
+            <tr>
+              <td>{{ m.name }}{% if m.required %} <span class="tag">required</span>{% endif %}{% if m.uncertain %} <span class="tag warnt">uncertain</span>{% endif %}</td>
+              <td><select name="src__{{ m.name }}">
+                <option value="">(not mapped)</option>
+                {% for h in b.headers or [] %}<option value="{{ h }}" {% if h == m.source %}selected{% endif %}>{{ h }}</option>{% endfor %}
+              </select></td>
+              <td><select name="how__{{ m.name }}">
+                {% for h in m.hows %}<option value="{{ h }}" {% if h == m.how %}selected{% endif %}>{{ h }}</option>{% endfor %}
+              </select></td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        <button {% if not reviewer %}disabled{% endif %}>Re-stage with this mapping</button>
+      </form>
+    </details>
+  </section>
+  {% endfor %}
+
+  {% if payload.done %}
+  <section><h2>Already decided in this email</h2>
+    <ul>{% for d in payload.done %}<li>{{ d.target_table }}: {{ d.status }}{% if d.load %} ({{ d.load.inserted }} inserted){% endif %}{% if d.error %} &middot; {{ d.error }}{% endif %}</li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+{% endif %}
+
+<section><h2>Agent notes</h2><ul class="notes">{% for n in notes %}<li>{{ n }}</li>{% endfor %}</ul></section>
+{% endblock %}

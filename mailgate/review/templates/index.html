@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block main %}
+{% if done is not none %}<p class="muted">{{ done }} email(s) updated{% if skipped %}, {{ skipped }} skipped (possible prompt injection or no longer waiting: open them one by one){% endif %}.</p>{% endif %}
+
+<h1>Email Review ({{ emails|length + irrelevant|length }})</h1>
+<p class="muted small">First approval: nothing is extracted from an email until it is approved here.</p>
+{% if not emails and not irrelevant %}
+<p class="muted">No new emails are waiting.</p>
+{% endif %}
+{% if emails %}
+<form method="post" action="/emails/bulk">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <table class="list">
+    <thead><tr><th></th><th>Classification</th><th>Subject</th><th>Sender</th><th>Date</th><th>Attachments</th><th>Reason</th><th></th></tr></thead>
+    <tbody>
+    {% for p in emails %}
+      <tr>
+        <td><input type="checkbox" name="thread" value="{{ p.thread_id }}" {% if not p.guard.suspected %}checked{% endif %}></td>
+        <td><span class="tag {{ 'ok' if p.label == 'Relevant' else 'warnt' }}">{{ p.label }}</span>{% if p.guard.suspected %} <span class="tag bad">possible injection</span>{% endif %}</td>
+        <td>{{ p.subject or "(no subject)" }}</td>
+        <td>{{ p.sender }}</td>
+        <td class="small">{{ (p.date or "")[:16] }}</td>
+        <td>{{ p.attachments|length }}</td>
+        <td class="small">{{ p.reason }}</td>
+        <td><a href="/t/{{ p.thread_id }}">Open</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <div class="decide">
+    <button class="approve" name="action" value="approve" {% if not reviewer %}disabled{% endif %}>Approve selected for processing</button>
+    <button class="reject" name="action" value="reject" {% if not reviewer %}disabled{% endif %}>Reject selected</button>
+  </div>
+</form>
+{% endif %}
+{% if irrelevant %}
+<details>
+  <summary>Classified as irrelevant ({{ irrelevant|length }}): kept here until you reject them, in case one is wrong</summary>
+  <form method="post" action="/emails/bulk">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <table class="list">
+      <thead><tr><th></th><th>Subject</th><th>Sender</th><th>Date</th><th>Attachments</th><th>Reason</th><th></th></tr></thead>
+      <tbody>
+      {% for p in irrelevant %}
+        <tr>
+          <td><input type="checkbox" name="thread" value="{{ p.thread_id }}" checked></td>
+          <td>{{ p.subject or "(no subject)" }}{% if p.guard.suspected %} <span class="tag bad">possible injection</span>{% endif %}</td>
+          <td>{{ p.sender }}</td>
+          <td class="small">{{ (p.date or "")[:16] }}</td>
+          <td>{{ p.attachments|length }}</td>
+          <td class="small">{{ p.reason }}</td>
+          <td><a href="/t/{{ p.thread_id }}">Open</a></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <div class="decide">
+      <button class="reject" name="action" value="reject" {% if not reviewer %}disabled{% endif %}>Reject selected</button>
+      <button name="action" value="approve" {% if not reviewer %}disabled{% endif %}>Process selected anyway</button>
+    </div>
+  </form>
+</details>
+{% endif %}
+
+<h1>Data Review ({{ pending|length }})</h1>
+<p class="muted small">Second approval: check the extracted rows; only approved rows are loaded into SQL Server.</p>
+{% if not pending %}
+<p class="muted">Nothing is waiting. Approved emails appear here after extraction and validation.</p>
+{% else %}
+<table class="list">
+  <thead><tr><th>Subject</th><th>Sender</th><th>Batches</th><th>Rows with errors</th><th></th></tr></thead>
+  <tbody>
+  {% for p in pending %}
+    <tr>
+      <td>{% if p.guard.suspected %}<span class="tag bad">possible injection</span> {% endif %}{{ p.subject or "(no subject)" }}</td>
+      <td>{{ p.sender }}</td>
+      <td>{% for b in p.batches %}<span class="tag">{{ b.target_table }} v{{ b.version }}</span> {% endfor %}{% if not p.batches %}<span class="muted">security check only</span>{% endif %}</td>
+      <td>{{ p.errors }}</td>
+      <td><a href="/t/{{ p.thread_id }}">Open</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

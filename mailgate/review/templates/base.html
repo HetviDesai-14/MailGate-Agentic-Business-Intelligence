@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}MailGate review{% endblock %}</title>
+<link rel="stylesheet" href="/static/review.css">
+</head>
+<body>
+<header class="top">
+  <a href="/" class="brand">MailGate review</a>
+  <form method="post" action="/reviewer" class="who">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="back" value="{{ request.url.path }}">
+    <label>Reviewer <input name="name" value="{{ reviewer }}" required maxlength="100" placeholder="your name"></label>
+    <button>Save</button>
+  </form>
+</header>
+<main>
+{% if not reviewer %}<p class="warn">Enter your name above before making any decision. Every action is recorded under it.</p>{% endif %}
+{% block main %}{% endblock %}
+{% if latest %}<p class="muted small report">Latest Power BI report ({{ latest.designer }}{% if not latest.verified %}, <b>failed verification</b>{% endif %}): <code>{{ latest.path }}</code>. Open it in Power BI Desktop and click Refresh.</p>{% endif %}
+</main>
+</body>
+</html>
