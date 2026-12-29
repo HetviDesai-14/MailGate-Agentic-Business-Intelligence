@@ -31,8 +31,13 @@ def connect(server: str, database: str = "master") -> pyodbc.Connection:
     return pyodbc.connect(conn_str, autocommit=True)
 
 
-def run_schema(server: str) -> None:
+def run_schema(server: str, database: str = "MailGate") -> None:
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,99}", database):
+        sys.exit(f"invalid database name {database!r}: letters, digits and _ only")
     sql = (ROOT / "sql" / "001_automotive_schema.sql").read_text(encoding="utf-8")
+    sql = (sql.replace("DB_ID(N'MailGate')", f"DB_ID(N'{database}')")
+              .replace("CREATE DATABASE MailGate;", f"CREATE DATABASE [{database}];")
+              .replace("USE MailGate;", f"USE [{database}];"))
     conn = connect(server)
     cur = conn.cursor()
     for batch in re.split(r"^\s*GO\s*$", sql, flags=re.MULTILINE | re.IGNORECASE):
@@ -58,11 +63,11 @@ def load(server: str, database: str, data: dict[str, list[tuple]]) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--server", default=os.environ.get("MAILGATE_SQL_SERVER", "localhost"))
-    ap.add_argument("--database", default="MailGate")
+    ap.add_argument("--database", default=os.environ.get("MAILGATE_SQL_DATABASE", "MailGate"))
     ap.add_argument("--sales", type=int, default=12000)
     args = ap.parse_args()
-    print(f"Creating schema on {args.server} ...")
-    run_schema(args.server)
+    print(f"Creating schema in {args.database} on {args.server} (drops and recreates the dbo tables) ...")
+    run_schema(args.server, args.database)
     print("Seeding ...")
     load(args.server, args.database, generate(args.sales))
     print("Done.")
