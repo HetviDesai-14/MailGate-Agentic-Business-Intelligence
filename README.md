@@ -243,7 +243,6 @@ python -m mailgate.bench.report_md                  # rewrites docs\evaluation_r
 - The accuracy numbers come from synthetic data that the rules were built on. Real emails from real senders will be harder.
 - The time a person saves (manual versus automatic) has not been measured yet.
 - The review website is for one person on one computer. The reviewer name is a label, not a login.
-- Scanned PDFs (images) are not read; there is no OCR.
 - Publishing to the Power BI online service is not built (it needs a paid license).
 
 ## More documents
