@@ -40,7 +40,7 @@ flowchart LR
 | 1. Synthetic data | A made-up car-sales company: 5 regions, 25 dealerships, 2,000 customers, 400 vehicles, 12,000 sales. 150 test emails in 7 formats (Excel, CSV, PDF, JSON, XML, tables and plain sentences in the email body), with 103 planted data errors and 10 hidden prompt-injection attempts. |
 | 2. Automated tests | 240 tests: reading files, matching, checks, both approvals, loading, the review website, Power BI files and more. |
 | 3. Power BI | The proof-of-concept projects were opened and refreshed in Power BI Desktop with no errors. Reports written by MailGate pass the same offline checks against Microsoft's published file schemas. |
-| 4. Real Gmail | Connected to a real Gmail account through the Gmail API (Google Cloud, OAuth sign-in). New report emails were picked up and classified in real time. |
+| 4. Real Gmail | Connected to a real Gmail account through the Gmail API (Google Cloud, OAuth sign-in). New report emails were picked up and classified in real time. Reports sent as an Excel file and as a PDF were both read and processed. |
 
 Results on the synthetic test emails, with the local model `qwen3.5:4b`:
 
